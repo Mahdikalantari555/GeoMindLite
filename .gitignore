@@ -1,0 +1,36 @@
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+
+# workspaces & models (never commit)
+workspace/
+*.workspace/
+models/
+*.gguf
+*.onnx
+!src/**/*.onnx
+
+# env & secrets
+.env
+.env.*
+
+# node / frontend
+node_modules/
+web/dist/
+web/stats.html
+
+# uv
+# uv.lock IS committed for reproducible installs
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store

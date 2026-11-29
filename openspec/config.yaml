@@ -1,0 +1,59 @@
+schema: spec-driven
+
+context: |
+  GeoMindLite — a lean, integrated rebuild of GeoMind: a data-sovereign
+  remote-sensing agent. Chat on the map; the agent draws ROIs, finds and
+  downloads satellite scenes, ingests documents, and answers with citations
+  or abstains. One Python package (`geomindlite`, uv, Python 3.12) + one
+  React 19 / MapLibre frontend (`web/`).
+
+  Hard invariants (see AGENTS.md):
+  - Frontend consumes only the gateway HTTP API (/api/v1); never imports internals.
+  - SQLite single writer: one uvicorn worker, writes serialized behind an
+    asyncio lock. FTS5 + sqlite-vec.
+  - Content identity = SHA-256; provenance chain answer → citation → segment
+    → asset_revision → objects/<sha256> stays traceable.
+  - Citations or abstention: every claim maps to [S#] keys issued from actual
+    retrieval hits this turn; no fabricated keys; abstain when evidence or LLM
+    is missing. No silent hallucination, ever.
+  - Long ops are background jobs: 202 {job_id} → GET /api/v1/jobs/{id};
+    progress streams over SSE /api/v1/events.
+  - Blocking calls run in a threadpool (anyio.to_thread), never on the event loop.
+  - Secrets live only in env vars named by settings; never persisted to the
+    workspace DB, never returned by the API.
+  - vendor/GeoDataEngine is a git submodule consumed as-is — NEVER edit it.
+    Report upstream defects (e.g. its undeclared deps: pystac-client,
+    matplotlib) in GeoMindLite docs; add missing deps to OUR pyproject only.
+
+  Free/local-first stack: Planetary Computer (keyless), local ONNX embedder
+  (Xenova/all-MiniLM-L6-v2 by default, hashing fallback), any OpenAI-compatible
+  LLM endpoint (free remote tier or local server). pymupdf is AGPL — local use
+  accepted and documented.
+
+  Out of scope for v1 (do not design for them): online training (geolearn),
+  METRIC ETa physics, vision embeddings, multi-workspace, eval harness, CLI.
+
+rules:
+  proposal:
+    - Keep proposals under 400 words
+    - Always include an explicit Non-goals section
+    - State which existing capability specs are touched
+  specs:
+    - One capability per spec directory; scenarios must be testable
+    - Use the delta format (## ADDED/MODIFIED/REMOVED Requirements) with
+      #### Scenario: blocks naming WHEN/THEN
+  design:
+    - Record porting decisions vs GeoMind with file references
+    - Note any GeoDataEngine seam (adapter boundary, fake for tests)
+  tasks:
+    - Each task is verifiable; group by spec section
+    - Include the verification task (pytest + ruff; vitest when web/ changes)
+
+operations:
+  apply:
+    guidance:
+      - Run uv run pytest and uv run ruff check before marking done
+      - One concern per commit; reference the change name
+  archive:
+    guidance:
+      - Sync specs, update README status table, summarize what shipped

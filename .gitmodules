@@ -1,0 +1,3 @@
+[submodule "vendor/GeoDataEngine"]
+	path = vendor/GeoDataEngine
+	url = https://github.com/Mahdikalantari555/GeoDataEngine.git
