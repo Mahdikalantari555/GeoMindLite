@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from geomindlite.server import auth
 from geomindlite.server.errors import register_error_handlers
+from geomindlite.server.routers import agent as agent_router
 from geomindlite.server.routers import assets as assets_router
 from geomindlite.server.routers import basemap as basemap_router
 from geomindlite.server.routers import data as data_router
@@ -114,6 +115,7 @@ def create_app() -> FastAPI:
     app.include_router(workspace_router.router, prefix="/api/v1", dependencies=[api])
     app.include_router(rois_router.router, prefix="/api/v1", dependencies=[api])
     app.include_router(basemap_router.router, prefix="/api/v1", dependencies=[api])
+    app.include_router(agent_router.router, prefix="/api/v1", dependencies=[api])
     app.include_router(ingest_router.router, prefix="/api/v1", dependencies=[api])
     app.include_router(assets_router.router, prefix="/api/v1", dependencies=[api])
     app.include_router(search_router.router, prefix="/api/v1", dependencies=[api])

@@ -199,6 +199,31 @@ MIGRATIONS: tuple[Migration, ...] = (
             "CREATE INDEX IF NOT EXISTS idx_scene_roi ON scene(roi_id)",
         ),
     ),
+    Migration(
+        version=5,
+        statements=(
+            # Agent chat history (agent-chat spec)
+            """
+            CREATE TABLE IF NOT EXISTS conversation (
+                id         TEXT PRIMARY KEY,
+                title      TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS turn (
+                id              TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
+                role            TEXT NOT NULL,
+                content         TEXT NOT NULL DEFAULT '',
+                tool_calls      TEXT NOT NULL DEFAULT '[]',
+                created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+                CHECK (role IN ('user', 'assistant', 'tool'))
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_turn_conversation ON turn(conversation_id, created_at)",
+        ),
+    ),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version if MIGRATIONS else 0

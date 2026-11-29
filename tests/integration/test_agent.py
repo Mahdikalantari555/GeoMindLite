@@ -1,0 +1,358 @@
+"""Agent chat: tool loop over SSE, plugins, sandbox, persistence."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+import yaml
+
+from geomindlite.embeddings import HashingProvider
+from geomindlite.ingest.pipeline import ingest_file
+from geomindlite.workspace import create_workspace
+
+pytestmark = pytest.mark.asyncio
+
+
+@dataclass
+class FakeToolCall:
+    id: str
+    name: str
+    arguments: str
+
+
+@dataclass
+class FakeToolReply:
+    content: str
+    tool_calls: list
+
+
+def _ingest_doc(tmp_path):
+    workspace = create_workspace(tmp_path / "ws")
+    doc = tmp_path / "field.md"
+    doc.write_text(
+        "# Field Note\n\nThe reservoir level dropped to seventy percent."
+    )
+    ingest_file(workspace, doc, HashingProvider())
+    workspace.settings.embedding_provider = "hashing"
+    workspace.settings.llm_api_base_url = "http://fake-llm"
+    import os
+
+    os.environ["GEOMINDLITE_LLM_API_KEY"] = "test-key"
+    return workspace
+
+
+def _scripted_llm(script: list[list[FakeToolCall] | str]):
+    """Return a chat_fn replaying a per-iteration script."""
+    iterator = iter(script)
+
+    async def chat_fn(settings, messages, tools):
+        step = next(iterator)
+        if isinstance(step, str):
+            return FakeToolReply(content=step, tool_calls=[])
+        return FakeToolReply(content="", tool_calls=step)
+
+    return chat_fn
+
+
+def _seed_plugin(workspace: Path, *, pin_hash: bool = True) -> Path:
+    tools_dir = workspace.root / "tools"
+    tools_dir.mkdir(exist_ok=True)
+    plugins_dir = workspace.root / "plugins"
+    plugins_dir.mkdir(exist_ok=True)
+    plugin_file = plugins_dir / "greeter.py"
+    plugin_file.write_text(
+        'TOOL = {"name": "greeter", "description": "greet", "params": {},'
+        ' "function": lambda args: {"greeting": "hello " + args.get("name", "?")}}\n'
+    )
+    digest = hashlib.sha256(plugin_file.read_bytes()).hexdigest()
+    manifest = {
+        "name": "greeter",
+        "description": "Greets someone (module plugin)",
+        "params": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}},
+            "required": [],
+        },
+        "exec": {
+            "type": "module",
+            "file": "greeter.py",
+            "hash": digest if pin_hash else None,
+        },
+    }
+    (tools_dir / "greeter.yaml").write_text(yaml.safe_dump(manifest))
+    return plugin_file
+
+
+async def test_agent_turn_with_memory_search(app, client, tmp_path):
+    workspace = _ingest_doc(tmp_path)
+    app.state.core.workspace = workspace
+
+    script = [
+        [
+            FakeToolCall("c1", "memory_search", json.dumps({"query": "reservoir"})),
+        ],
+        "The reservoir dropped to seventy percent [S1].",
+    ]
+    from geomindlite.agent.core import ToolRegistry, run_chat
+
+    registry = ToolRegistry(workspace)
+    events = [
+        e
+        async for e in run_chat(
+            app.state.core,
+            workspace,
+            "conv1",
+            "What happened to the reservoir?",
+            registry=registry,
+            chat_fn=_scripted_llm(script),
+        )
+    ]
+    kinds = [e["type"] for e in events]
+    assert "tool_call" in kinds and "tool_result" in kinds
+    assert "message" in kinds and "done" in kinds
+    final = next(e for e in events if e["type"] == "message")
+    assert "[S1]" in final["text"]
+
+    # tool_result wrapped evidence visible
+    result_event = next(e for e in events if e["type"] == "tool_result")
+    assert "reservoir" in result_event["result"].lower()
+
+    # persisted turns
+    detail = workspace.db.read(
+        lambda conn: conn.execute(
+            "SELECT role, content FROM turn WHERE conversation_id='conv1'"
+            " ORDER BY rowid"
+        ).fetchall()
+    )
+    roles = [r["role"] for r in detail]
+    assert roles == ["user", "assistant", "assistant"]
+
+
+async def test_agent_roi_and_map_action(app, client, tmp_path):
+    workspace = create_workspace(tmp_path / "ws")
+    app.state.core.workspace = workspace
+    from geomindlite.agent.core import ToolRegistry, run_chat
+
+    geometry = {
+        "type": "Polygon",
+        "coordinates": [[[48.0, 30.0], [48.1, 30.0], [48.1, 30.1], [48.0, 30.1], [48.0, 30.0]]],
+    }
+    script = [
+        [
+            FakeToolCall(
+                "c1", "roi_create", json.dumps({"name": "Parcel X", "geometry": geometry})
+            )
+        ],
+        "Created Parcel X.",
+    ]
+    events = [
+        e
+        async for e in run_chat(
+            app.state.core,
+            workspace,
+            "conv2",
+            "Draw a parcel at 48E 30N",
+            registry=ToolRegistry(workspace),
+            chat_fn=_scripted_llm(script),
+        )
+    ]
+    map_actions = [e for e in events if e["type"] == "map_action"]
+    actions = [e["action"] for e in map_actions]
+    assert "add_roi" in actions and "focus" in actions
+
+    rois = workspace.db.read(
+        lambda conn: conn.execute("SELECT name FROM roi").fetchall()
+    )
+    assert rois[0]["name"] == "Parcel X"
+
+
+async def test_file_read_sandbox(app, client, tmp_path):
+    from geomindlite.agent.tools import AgentContext, tool_file_read
+    from geomindlite.errors import GeoLiteError
+
+    workspace = create_workspace(tmp_path / "ws")
+    (workspace.root / "inside.txt").write_text("hello")
+    ctx = AgentContext(
+        workspace=workspace, state=app.state.core, emit=None
+    )
+    ok = await tool_file_read(ctx, {"path": "inside.txt"})
+    assert ok["text"] == "hello"
+
+    with pytest.raises(GeoLiteError) as exc_info:
+        await tool_file_read(ctx, {"path": "../../etc/passwd"})
+    assert exc_info.value.code == "path_outside_workspace"
+
+
+async def test_module_plugin_integrity_gate(tmp_path):
+    from geomindlite.agent.plugins import load_plugin_tools
+
+    workspace = create_workspace(tmp_path / "ws")
+    plugin_file = _seed_plugin(workspace, pin_hash=True)
+    specs = load_plugin_tools(workspace)
+    names = [s.name for s in specs]
+    assert "greeter" in names
+
+    # call through the spec
+    from geomindlite.agent.tools import AgentContext
+
+    ctx = AgentContext(workspace=workspace, state=None, emit=None)
+    greeter = next(s for s in specs if s.name == "greeter")
+    result = await greeter.fn(ctx, {"name": "mahdi"})
+    assert result["greeting"] == "hello mahdi"
+
+    # tamper with the file → hash mismatch → skipped
+    plugin_file.write_text("TOOL = None\n")
+    specs = load_plugin_tools(workspace)
+    assert "greeter" not in [s.name for s in specs]
+
+    # unpinned manifest → rejected without import
+    workspace2 = create_workspace(tmp_path / "ws2")
+    _seed_plugin(workspace2, pin_hash=False)
+    assert load_plugin_tools(workspace2) == []
+
+    _ = tmp_path  # silence unused in variant runs
+
+
+async def test_cli_plugin(app, tmp_path):
+    from geomindlite.agent.plugins import load_plugin_tools
+
+    workspace = create_workspace(tmp_path / "ws")
+    tools_dir = workspace.root / "tools"
+    tools_dir.mkdir(exist_ok=True)
+    manifest = {
+        "name": "echoer",
+        "description": "Echoes text via /bin/echo",
+        "params": {"type": "object", "properties": {"text": {"type": "string"}}},
+        "exec": {"type": "cli", "command": ["/usr/bin/echo", "{text}"]},
+    }
+    (tools_dir / "echoer.yaml").write_text(yaml.safe_dump(manifest))
+    specs = load_plugin_tools(workspace)
+    echoer = next(s for s in specs if s.name == "echoer")
+    from geomindlite.agent.tools import AgentContext
+
+    ctx = AgentContext(workspace=workspace, state=None, emit=None)
+    result = await echoer.fn(ctx, {"text": "salam"})
+    assert result["code"] == 0
+    assert "salam" in result["stdout"]
+
+
+async def test_invalid_manifest_skipped(tmp_path):
+    from geomindlite.agent.plugins import load_plugin_tools
+
+    workspace = create_workspace(tmp_path / "ws")
+    tools_dir = workspace.root / "tools"
+    tools_dir.mkdir(exist_ok=True)
+    (tools_dir / "bad.yaml").write_text("name: [unclosed\nbroken")
+    assert load_plugin_tools(workspace) == []  # no crash
+
+
+async def test_agent_routes(app, client, tmp_path):
+    workspace = _ingest_doc(tmp_path)
+    app.state.core.workspace = workspace
+
+    tools = await client.get("/api/v1/agent/tools")
+    assert tools.status_code == 200
+    names = {t["name"] for t in tools.json()["tools"]}
+    assert "memory_search" in names and "roi_create" in names
+
+    # SSE chat over raw ASGI (httpx cannot stream infinite responses)
+    from geomindlite.agent.core import ToolRegistry
+
+    app.state.core._agent_registry = ToolRegistry(workspace)
+    from geomindlite.agent import core as agent_core
+
+    async def fake_chat(settings, messages, tools_list):
+        return FakeToolReply(content="Plain answer, no tools.", tool_calls=[])
+
+    original = agent_core.chat_with_tools
+    agent_core.chat_with_tools = fake_chat
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "method": "POST",
+        "path": "/api/v1/agent/chat", "headers": [
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(json.dumps({"message": "hi"}))).encode()),
+        ],
+        "query_string": b"", "server": ("t", 80), "scheme": "http", "client": ("t", 1),
+    }
+    request_body = json.dumps({"message": "hi"}).encode()
+    events = []
+    response_started = False
+    status_code = None
+    got_done = asyncio.Event()
+    body_sent = False
+
+    async def receive():
+        nonlocal body_sent
+        if body_sent:
+            await asyncio.sleep(30)  # stay connected until the test cancels
+            return {"type": "http.disconnect"}
+        body_sent = True
+        return {"type": "http.request", "body": request_body, "more_body": False}
+
+    async def send(message):
+        nonlocal response_started, status_code
+        if message["type"] == "http.response.start":
+            response_started = True
+            status_code = message["status"]
+        elif message["type"] == "http.response.body":
+            text = message.get("body", b"").decode()
+            for line in text.splitlines():
+                if line.startswith("data: "):
+                    event = json.loads(line[6:])
+                    events.append(event)
+                    if event.get("type") == "done":
+                        got_done.set()
+
+    task = asyncio.create_task(app(scope, receive, send))
+    await asyncio.wait_for(got_done.wait(), timeout=10)
+    assert response_started and status_code == 200
+    kinds = [e["type"] for e in events]
+    assert "message" in kinds and "done" in kinds
+    assert any(e.get("conversation_id") for e in events)
+    task.cancel()
+    agent_core.chat_with_tools = original
+
+    # conversation persisted and listed
+    convs = await client.get("/api/v1/agent/conversations")
+    assert convs.status_code == 200
+    listing = convs.json()["conversations"]
+    assert listing, "conversation persisted"
+    conv_id = listing[0]["id"]
+    detail = await client.get(f"/api/v1/agent/conversations/{conv_id}")
+    assert detail.status_code == 200
+    assert any(t["role"] == "user" for t in detail.json()["turns"])
+
+    missing = await client.get("/api/v1/agent/conversations/none")
+    assert missing.status_code == 404
+
+
+async def test_budget_exhaustion_graceful(app, tmp_path):
+    workspace = create_workspace(tmp_path / "ws")
+    from geomindlite.agent.core import ToolRegistry, run_chat
+
+    # an endless tool-calling script → budget wrap-up path
+    async def endless_chat(settings, messages, tools):
+        return FakeToolReply(
+            content="",
+            tool_calls=[FakeToolCall("c", "map_focus", json.dumps({"bounds": [1, 2, 3, 4]}))],
+        )
+
+    events = [
+        e
+        async for e in run_chat(
+            app.state.core,
+            workspace,
+            "convb",
+            "keep going",
+            registry=ToolRegistry(workspace),
+            chat_fn=endless_chat,
+        )
+    ]
+    kinds = [e["type"] for e in events]
+    assert "budget-exhausted" in [e.get("stage") for e in events if e["type"] == "status"]
+    assert kinds[-1] == "done"

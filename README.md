@@ -25,6 +25,6 @@ See `openspec/` for the authoritative specs and `AGENTS.md` for agent guidance.
 | Document ingest | `add-document-ingest` | **done** |
 | Hybrid search + cited QA | `add-hybrid-search-qa` | **done** |
 | Scene acquisition | `add-scene-acquisition` | **done** |
-| Agent chat + plugins | `add-agent-chat-tools` | planned |
+| Agent chat + plugins | `add-agent-chat-tools` | **done** |
 | Studio frontend | `add-studio-frontend` | planned |
 | Hardening + benchmark | `harden-and-polish` | planned |
