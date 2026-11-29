@@ -21,7 +21,7 @@ See `openspec/` for the authoritative specs and `AGENTS.md` for agent guidance.
 
 | Capability | Change | State |
 |---|---|---|
-| Workspace + storage | `bootstrap-workspace-storage` | proposed |
+| Workspace + storage | `bootstrap-workspace-storage` | **done** |
 | Document ingest | `add-document-ingest` | planned |
 | Hybrid search + cited QA | `add-hybrid-search-qa` | planned |
 | Scene acquisition | `add-scene-acquisition` | planned |

@@ -60,6 +60,7 @@ markers = [
     "unit: fast, offline tests",
     "integration: tests that cross module seams (fake network)",
 ]
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 target-version = "py312"
