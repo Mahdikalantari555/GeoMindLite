@@ -167,6 +167,38 @@ MIGRATIONS: tuple[Migration, ...] = (
             "CREATE INDEX IF NOT EXISTS idx_citation_answer ON citation(answer_id)",
         ),
     ),
+    Migration(
+        version=4,
+        statements=(
+            # ROI registry + acquired scene registry (scene-acquisition spec)
+            """
+            CREATE TABLE IF NOT EXISTS roi (
+                id         TEXT PRIMARY KEY,
+                name       TEXT NOT NULL,
+                geometry   TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS scene (
+                id          TEXT PRIMARY KEY,
+                roi_id      TEXT REFERENCES roi(id) ON DELETE SET NULL,
+                sensor      TEXT NOT NULL,
+                scene_id    TEXT NOT NULL,
+                scene_date  TEXT,
+                cloud_cover REAL,
+                directory   TEXT NOT NULL,
+                digest      TEXT NOT NULL,
+                asset_id    TEXT,
+                revision_id TEXT,
+                metadata    TEXT NOT NULL DEFAULT '{}',
+                created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE (roi_id, scene_id)
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_scene_roi ON scene(roi_id)",
+        ),
+    ),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version if MIGRATIONS else 0
