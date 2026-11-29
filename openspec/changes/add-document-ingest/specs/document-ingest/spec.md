@@ -69,7 +69,7 @@ deleted assets SHALL be excluded from future retrieval joins.
 
 #### Scenario: Soft delete hides asset
 - **WHEN** an asset is deleted via the API and the same content is re-ingested at the same path
-- **THEN** the new ingest creates a fresh live revision (re-ingest is the recovery path)
+- **THEN** the asset becomes live again with its existing revision restored as current (re-ingest is the recovery path)
 
 ### Requirement: Job-driven ingest with progress
 

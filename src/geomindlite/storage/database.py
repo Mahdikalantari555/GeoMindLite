@@ -42,38 +42,31 @@ def _load_sqlite_vec(conn: sqlite3.Connection) -> bool:
     try:
         import sqlite_vec
 
-        sqlite_vec.load(conn)
+        conn.enable_load_extension(True)
+        try:
+            sqlite_vec.load(conn)
+        finally:
+            conn.enable_load_extension(False)
     except Exception:  # noqa: BLE001 — degraded mode is specified behavior
         return False
     return True
 
 
-def _new_connection(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(path, timeout=_BUSY_TIMEOUT_MS / 1000)
+def _new_connection(path: Path, *, writer: bool = False) -> sqlite3.Connection:
+    """Shared connection factory. Loads sqlite-vec per connection (best
+    effort — KNN queries need vec0 on whichever connection runs them)."""
+    conn = sqlite3.connect(
+        path,
+        timeout=_BUSY_TIMEOUT_MS / 1000,
+        check_same_thread=not writer,
+    )
     conn.row_factory = sqlite3.Row
     conn.isolation_level = None  # explicit transaction control
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA synchronous = NORMAL")
-    return conn
-
-
-def _writer_connection(path: Path) -> sqlite3.Connection:
-    """Writer connection: shared across worker threads behind _write_lock.
-
-    ``check_same_thread=False`` is safe here — every use of this connection
-    is serialized by ``Database._write_lock`` (single-writer invariant).
-    """
-    conn = sqlite3.connect(
-        path, timeout=_BUSY_TIMEOUT_MS / 1000, check_same_thread=False
-    )
-    conn.row_factory = sqlite3.Row
-    conn.isolation_level = None
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
-    conn.execute("PRAGMA journal_mode = WAL")
-    conn.execute("PRAGMA synchronous = NORMAL")
+    _load_sqlite_vec(conn)
     return conn
 
 
@@ -96,7 +89,7 @@ class Database:
     schema_version: int = field(default=0, init=False)
 
     def __post_init__(self) -> None:
-        self._writer = _writer_connection(self.path)
+        self._writer = _new_connection(self.path, writer=True)
         self.fts_ready = _probe_fts5(self._writer)
         self.vector_ready = _load_sqlite_vec(self._writer)
         try:

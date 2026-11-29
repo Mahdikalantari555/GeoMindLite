@@ -46,6 +46,100 @@ MIGRATIONS: tuple[Migration, ...] = (
             """,
         ),
     ),
+    Migration(
+        version=2,
+        statements=(
+            # Provenance chain: asset → asset_revision → segment → embedding.
+            # (Slimmed from GeoMind: no collections, entities, or relations.)
+            """
+            CREATE TABLE IF NOT EXISTS asset (
+                id                  TEXT PRIMARY KEY,
+                kind                TEXT NOT NULL,
+                title               TEXT,
+                source_path         TEXT,
+                current_revision_id TEXT,
+                deleted_at          TEXT,
+                created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+                metadata            TEXT DEFAULT '{}',
+                CHECK (kind IN ('document', 'code', 'raster', 'vector', 'table'))
+            )
+            """,
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_asset_source_path ON asset(source_path)",
+            """
+            CREATE TABLE IF NOT EXISTS asset_revision (
+                id             TEXT PRIMARY KEY,
+                asset_id       TEXT NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+                hash           TEXT NOT NULL,
+                mime_type      TEXT NOT NULL,
+                size_bytes     INTEGER NOT NULL,
+                parser_version TEXT NOT NULL,
+                ingested_at    TEXT NOT NULL DEFAULT (datetime('now')),
+                metadata       TEXT DEFAULT '{}',
+                UNIQUE (asset_id, hash)
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_revision_asset ON asset_revision(asset_id)",
+            "CREATE INDEX IF NOT EXISTS idx_revision_hash ON asset_revision(hash)",
+            """
+            CREATE TABLE IF NOT EXISTS segment (
+                id           TEXT PRIMARY KEY,
+                revision_id  TEXT NOT NULL REFERENCES asset_revision(id) ON DELETE CASCADE,
+                segment_type TEXT NOT NULL,
+                text         TEXT NOT NULL,
+                locator      TEXT NOT NULL DEFAULT '{}',
+                metadata     TEXT DEFAULT '{}',
+                created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+                CHECK (segment_type IN
+                    ('paragraph', 'table', 'formula', 'code_unit',
+                     'heading', 'cell', 'metadata'))
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_segment_revision ON segment(revision_id)",
+            # FTS5 sync — ported from GeoMind (unicode61, external content).
+            """
+            CREATE VIRTUAL TABLE IF NOT EXISTS segments_fts USING fts5(
+                text,
+                content='segment',
+                content_rowid='rowid',
+                tokenize='unicode61 remove_diacritics 1'
+            )
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS segments_ai AFTER INSERT ON segment BEGIN
+                INSERT INTO segments_fts(rowid, text) VALUES (new.rowid, new.text);
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS segments_ad AFTER DELETE ON segment BEGIN
+                INSERT INTO segments_fts(segments_fts, rowid, text)
+                VALUES ('delete', old.rowid, old.text);
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS segments_au AFTER UPDATE ON segment BEGIN
+                INSERT INTO segments_fts(segments_fts, rowid, text)
+                VALUES ('delete', old.rowid, old.text);
+                INSERT INTO segments_fts(rowid, text) VALUES (new.rowid, new.text);
+            END
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS embedding_record (
+                segment_id  TEXT NOT NULL REFERENCES segment(id) ON DELETE CASCADE,
+                space_id    TEXT NOT NULL,
+                model_id    TEXT NOT NULL,
+                dimension   INTEGER NOT NULL,
+                checksum    TEXT NOT NULL,
+                vector      BLOB NOT NULL,
+                created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (segment_id, space_id)
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_embedding_space ON embedding_record(space_id)",
+            # Vector search readiness note: the sqlite-vec virtual table is
+            # created at runtime (not here) because its dimension is pinned
+            # to the first embedding model used — see ingest/vector_index.py.
+        ),
+    ),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version if MIGRATIONS else 0

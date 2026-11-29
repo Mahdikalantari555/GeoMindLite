@@ -34,6 +34,26 @@ class AppState:
         self._write_lock = asyncio.Lock()
         self.bus = EventBus()
         self.jobs = JobRegistry(self.bus)
+        self._embedder_cache: tuple[str, str, bool, object] | None = None
+
+    def embedder_for(self, settings) -> object:
+        """Settings-resolved embedder, cached per process (P-072 lesson:
+        never construct embedders per request)."""
+        key = (
+            settings.embedding_provider,
+            settings.embedding_model,
+            settings.offline,
+        )
+        if self._embedder_cache is None or self._embedder_cache[:3] != key:
+            from geomindlite.embeddings.factory import build_embedder
+
+            self._embedder_cache = (
+                key[0],
+                key[1],
+                key[2],
+                build_embedder(settings),
+            )
+        return self._embedder_cache[3]
 
     # -- workspace --------------------------------------------------------
 

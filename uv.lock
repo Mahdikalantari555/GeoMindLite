@@ -495,6 +495,7 @@ source = { editable = "." }
 dependencies = [
     { name = "data-engine" },
     { name = "fastapi" },
+    { name = "geopandas" },
     { name = "httpx" },
     { name = "huggingface-hub" },
     { name = "matplotlib" },
@@ -524,6 +525,7 @@ dev = [
 requires-dist = [
     { name = "data-engine", directory = "vendor/GeoDataEngine" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "geopandas", specifier = ">=1.0" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "huggingface-hub", specifier = ">=0.23" },
     { name = "matplotlib", specifier = ">=3.8" },

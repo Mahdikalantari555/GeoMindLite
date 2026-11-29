@@ -22,7 +22,7 @@ See `openspec/` for the authoritative specs and `AGENTS.md` for agent guidance.
 | Capability | Change | State |
 |---|---|---|
 | Workspace + storage | `bootstrap-workspace-storage` | **done** |
-| Document ingest | `add-document-ingest` | planned |
+| Document ingest | `add-document-ingest` | **done** |
 | Hybrid search + cited QA | `add-hybrid-search-qa` | planned |
 | Scene acquisition | `add-scene-acquisition` | planned |
 | Agent chat + plugins | `add-agent-chat-tools` | planned |
