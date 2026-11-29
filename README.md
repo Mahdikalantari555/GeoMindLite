@@ -23,7 +23,7 @@ See `openspec/` for the authoritative specs and `AGENTS.md` for agent guidance.
 |---|---|---|
 | Workspace + storage | `bootstrap-workspace-storage` | **done** |
 | Document ingest | `add-document-ingest` | **done** |
-| Hybrid search + cited QA | `add-hybrid-search-qa` | planned |
+| Hybrid search + cited QA | `add-hybrid-search-qa` | **done** |
 | Scene acquisition | `add-scene-acquisition` | planned |
 | Agent chat + plugins | `add-agent-chat-tools` | planned |
 | Studio frontend | `add-studio-frontend` | planned |

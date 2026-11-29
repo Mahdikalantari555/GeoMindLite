@@ -140,6 +140,33 @@ MIGRATIONS: tuple[Migration, ...] = (
             # to the first embedding model used — see ingest/vector_index.py.
         ),
     ),
+    Migration(
+        version=3,
+        statements=(
+            # Provenance tail: answer → citation → segment (cited-qa spec).
+            """
+            CREATE TABLE IF NOT EXISTS answer (
+                id                TEXT PRIMARY KEY,
+                question          TEXT NOT NULL,
+                text              TEXT NOT NULL,
+                abstained         INTEGER NOT NULL DEFAULT 0,
+                abstention_reason TEXT,
+                evidence          TEXT NOT NULL DEFAULT '[]',
+                created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS citation (
+                id           TEXT PRIMARY KEY,
+                answer_id    TEXT NOT NULL REFERENCES answer(id) ON DELETE CASCADE,
+                segment_id   TEXT NOT NULL REFERENCES segment(id) ON DELETE CASCADE,
+                locator      TEXT NOT NULL DEFAULT '{}',
+                source_rank  INTEGER NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_citation_answer ON citation(answer_id)",
+        ),
+    ),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version if MIGRATIONS else 0

@@ -23,6 +23,7 @@ from geomindlite.server.routers import events as events_router
 from geomindlite.server.routers import health as health_router
 from geomindlite.server.routers import ingest as ingest_router
 from geomindlite.server.routers import jobs as jobs_router
+from geomindlite.server.routers import search as search_router
 from geomindlite.server.routers import workspace as workspace_router
 from geomindlite.server.state import AppState
 
@@ -110,6 +111,7 @@ def create_app() -> FastAPI:
     app.include_router(workspace_router.router, prefix="/api/v1", dependencies=[api])
     app.include_router(ingest_router.router, prefix="/api/v1", dependencies=[api])
     app.include_router(assets_router.router, prefix="/api/v1", dependencies=[api])
+    app.include_router(search_router.router, prefix="/api/v1", dependencies=[api])
     app.include_router(jobs_router.router, prefix="/api/v1", dependencies=[api])
     app.include_router(events_router.router, prefix="/api/v1", dependencies=[api])
 
