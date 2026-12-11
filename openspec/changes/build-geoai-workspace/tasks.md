@@ -119,3 +119,12 @@ The GitHub branch and starting commit were inspected remotely. The current execu
 - [ ] 14.2 Verify ROI statistics and point/ROI time-series workflows with backend synthetic raster fixtures.
 - [ ] 14.3 Connect the Tauri shell to the injected bootstrap contract and verify ephemeral token lifecycle.
 - [ ] 14.4 Remove any remaining localStorage-based credential handling from all frontend paths.
+
+
+## 15. CI verification evidence (2026-12-11)
+
+- [x] 15.1 Add GitHub Actions backend/frontend workflow.
+- [x] 15.2 Pass Ruff and the complete Python suite (104 passed).
+- [x] 15.3 Pass TypeScript, Vitest and Vite production build.
+- [ ] 15.4 Remove 12 pytest warnings caused by module-level asyncio marks on synchronous tests.
+- [ ] 15.5 Add Playwright browser tests and desktop/native runtime jobs.

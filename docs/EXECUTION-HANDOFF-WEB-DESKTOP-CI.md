@@ -134,3 +134,17 @@ Commit `4b8fe2e` added a shared runtime adapter:
 - Analysis UI now supports ROI statistics, NDVI/SAVI/EVI generation and point/ROI time-series job submission.
 
 Commit `e16aeb6` completed the runtime token override reset and API contracts. The runtime adapter is not yet wired to a Tauri process; no desktop sidecar exists yet. The CI workflow must invoke the package script as `bun run test` (not Bun's built-in `bun test`) so Vitest-specific global stubs are available.
+
+
+## Verified CI baseline (2026-12-11)
+
+GitHub Actions run [48824464359](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48824464359) completed successfully on commit `85612f3`:
+- Backend: Ruff passed; pytest **104 passed** (12 warnings from synchronous tests carrying module-level asyncio marks).
+- Frontend: TypeScript passed; Vitest passed; Vite production build passed.
+- This verifies the synthetic/offline test suite only. It does not verify MPC credentials, real satellite downloads, the packaged Tauri runtime, PyInstaller sidecar assets, or Playwright browser workflows.
+
+CI-discovered backend fixes:
+- Corrected XYZ tile inverse-Mercator bounds and the missing logarithm in projected Y.
+- Converted masked integer raster arrays to float before filling NoData with NaN.
+- Corrected test host headers to satisfy the intentional TrustedHost allowlist and aligned fake tile requests with the synthetic raster footprint.
+- Resolved 19 Ruff findings in the existing backend code and imports.
