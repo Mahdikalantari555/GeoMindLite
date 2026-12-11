@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "org.geomindlite.desktop",
   "build": {
-    "beforeDevCommand": "cd ../web && bun run dev -- --host 127.0.0.1 --port 5174",
+    "beforeDevCommand": "if [ -d ../web ]; then cd ../web; elif [ -d web ]; then cd web; else echo \"Cannot locate web frontend\" >&2; exit 1; fi && bun run dev -- --host 127.0.0.1 --port 5174",
     "devUrl": "http://127.0.0.1:5174",
-    "beforeBuildCommand": "cd ../web && bun run build",
+    "beforeBuildCommand": "if [ -d ../web ]; then cd ../web; elif [ -d web ]; then cd web; else echo \"Cannot locate web frontend\" >&2; exit 1; fi && bun run build",
     "frontendDist": "../web/dist"
   },
   "app": {
