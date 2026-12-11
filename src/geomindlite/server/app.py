@@ -10,15 +10,19 @@ from __future__ import annotations
 import logging
 import os
 import uuid
+from pathlib import Path
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from geomindlite.server import auth
 from geomindlite.server.errors import register_error_handlers
 from geomindlite.server.routers import agent as agent_router
+from geomindlite.server.routers import analysis as analysis_router
 from geomindlite.server.routers import assets as assets_router
 from geomindlite.server.routers import basemap as basemap_router
 from geomindlite.server.routers import data as data_router
@@ -28,6 +32,7 @@ from geomindlite.server.routers import ingest as ingest_router
 from geomindlite.server.routers import jobs as jobs_router
 from geomindlite.server.routers import rois as rois_router
 from geomindlite.server.routers import search as search_router
+from geomindlite.server.routers import skills as skills_router
 from geomindlite.server.routers import workspace as workspace_router
 from geomindlite.server.state import AppState
 
@@ -97,6 +102,12 @@ def create_app() -> FastAPI:
     )
     app.state.core = AppState()
 
+    allowed_hosts = [
+        host.strip()
+        for host in os.environ.get("GEOMINDLITE_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+        if host.strip()
+    ]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins(),
@@ -125,6 +136,17 @@ def create_app() -> FastAPI:
     app.include_router(data_router.router, prefix="/api/v1", dependencies=[api])
     app.include_router(jobs_router.router, prefix="/api/v1", dependencies=[api])
     app.include_router(events_router.router, prefix="/api/v1", dependencies=[api])
+    app.include_router(analysis_router.router, prefix="/api/v1", dependencies=[api])
+    app.include_router(skills_router.router, prefix="/api/v1", dependencies=[api])
+
+    configured_dist = os.environ.get("GEOMINDLITE_WEB_DIST", "").strip()
+    web_dist = (
+        Path(configured_dist).expanduser().resolve()
+        if configured_dist
+        else Path(__file__).resolve().parents[3] / "web" / "dist"
+    )
+    if (web_dist / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=web_dist, html=True), name="studio")
 
     return app
 

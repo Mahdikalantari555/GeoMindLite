@@ -293,8 +293,192 @@ async def tool_file_read(ctx: AgentContext, args: dict) -> Any:
     return {"path": raw, "size": len(text), "text": text[:20_000]}
 
 
+
+async def tool_layer_list(ctx: AgentContext, args: dict) -> Any:
+    from geomindlite.analysis import list_layers
+
+    return {"layers": await to_thread.run_sync(
+        lambda: ctx.workspace.db.read(list_layers)
+    )}
+
+
+async def tool_layer_statistics(ctx: AgentContext, args: dict) -> Any:
+    from geomindlite.analysis import multi_layer_statistics
+
+    layer_ids = args.get("layer_ids")
+    if not isinstance(layer_ids, list) or not layer_ids:
+        raise GeoLiteError("invalid_arguments", "layer_ids must be a non-empty array")
+
+    async def run(handle):
+        handle.set_progress(0.1, "statistics")
+        result = await to_thread.run_sync(
+            lambda: multi_layer_statistics(ctx.workspace, layer_ids, args.get("roi_id"))
+        )
+        handle.set_progress(1.0, "complete")
+        return result
+
+    job_id = ctx.state.jobs.submit("agent-layer-statistics", run)
+    return {"job_id": job_id, "status": "running"}
+
+
+async def tool_time_series(ctx: AgentContext, args: dict) -> Any:
+    from geomindlite.analysis import extract_time_series
+
+    layer_ids = args.get("layer_ids")
+    if not isinstance(layer_ids, list) or not layer_ids:
+        raise GeoLiteError("invalid_arguments", "layer_ids must be a non-empty array")
+
+    async def run(handle):
+        handle.set_progress(0.1, "sampling")
+        result = await to_thread.run_sync(
+            lambda: extract_time_series(
+                ctx.workspace, layer_ids, point=args.get("point"), roi_id=args.get("roi_id")
+            )
+        )
+        handle.set_progress(1.0, "complete")
+        return result
+
+    job_id = ctx.state.jobs.submit("agent-layer-time-series", run)
+    return {"job_id": job_id, "status": "running"}
+
+
+async def tool_calculate_index(ctx: AgentContext, args: dict) -> Any:
+    from geomindlite.analysis import calculate_index
+
+    async def run(handle):
+        handle.set_progress(0.05, "validating-input-grids")
+        result = await to_thread.run_sync(
+            lambda: calculate_index(
+                ctx.workspace, str(args.get("index", "")),
+                str(args.get("red_layer_id", "")), str(args.get("nir_layer_id", "")),
+                args.get("blue_layer_id"), args.get("soil_factor", 0.5),
+            )
+        )
+        handle.set_progress(1.0, "complete")
+        return result
+
+    job_id = ctx.state.jobs.submit("agent-raster-index", run)
+    return {"job_id": job_id, "status": "running"}
+
+
+async def tool_layer_style(ctx: AgentContext, args: dict) -> Any:
+    from geomindlite.analysis import update_layer_style
+
+    layer_id = args.get("layer_id")
+    style = args.get("style")
+    if not isinstance(layer_id, str) or not isinstance(style, dict):
+        raise GeoLiteError("invalid_arguments", "layer_id and style are required")
+    result = await to_thread.run_sync(
+        lambda: update_layer_style(ctx.workspace, layer_id, style)
+    )
+    await ctx.emit({"type": "map_action", "action": "layer_refresh", "layer_id": layer_id})
+    return result
+
+
+async def tool_analysis_job_get(ctx: AgentContext, args: dict) -> Any:
+    job_id = str(args.get("job_id", "")).strip()
+    if not job_id:
+        raise GeoLiteError("invalid_arguments", "job_id is required")
+    job = ctx.state.jobs.get(job_id, include_result=True)
+    if job is None:
+        raise GeoLiteError("job_not_found", "Analysis job was not found.", http_status=404)
+    result = job.get("result")
+    if job.get("status") == "succeeded" and isinstance(result, dict) and result.get("id"):
+        await ctx.emit({
+            "type": "map_action", "action": "layer_add",
+            "layer_id": result["id"], "name": result.get("name", result["id"]),
+        })
+    return job
+
+
+async def tool_skill_draft(ctx: AgentContext, args: dict) -> Any:
+    from geomindlite.skills import draft_skill
+
+    description = args.get("description")
+    if not isinstance(description, str) or not description.strip():
+        raise GeoLiteError("invalid_arguments", "description is required")
+    return await draft_skill(ctx.workspace, description, args.get("name"))
+
+
 def builtin_tools() -> list[ToolSpec]:
     return [
+        ToolSpec(
+            "layer_list",
+            "List available raster layers and their metadata in the current workspace.",
+            {"type": "object", "properties": {}},
+            tool_layer_list,
+        ),
+        ToolSpec(
+            "layer_statistics",
+            "Calculate deterministic global or ROI statistics for multiple raster layers. "
+            "Returns a job ID; poll analysis_job_get.",
+            {"type": "object", "properties": {
+                "layer_ids": {
+                    "type": "array", "items": {"type": "string"},
+                    "minItems": 1, "maxItems": 50,
+                },
+                "roi_id": {"type": "string"}
+            }, "required": ["layer_ids"]},
+            tool_layer_statistics,
+        ),
+        ToolSpec(
+            "layer_time_series",
+            "Extract point samples or ROI means. Provide exactly one target: "
+            "point [lon,lat] or roi_id. Returns a background job ID.",
+            {"type": "object", "properties": {
+                "layer_ids": {
+                    "type": "array", "items": {"type": "string"},
+                    "minItems": 1, "maxItems": 500,
+                },
+                "point": {
+                    "type": "array", "items": {"type": "number"},
+                    "minItems": 2, "maxItems": 2,
+                },
+                "roi_id": {"type": "string"}
+            }, "required": ["layer_ids"]},
+            tool_time_series,
+        ),
+        ToolSpec(
+            "raster_calculate_index",
+            "Create an NDVI, SAVI or EVI derived raster. Inputs must share the exact same grid. "
+            "Returns a background job ID.",
+            {"type": "object", "properties": {
+                "index": {"type": "string", "enum": ["ndvi", "savi", "evi"]},
+                "red_layer_id": {"type": "string"}, "nir_layer_id": {"type": "string"},
+                "blue_layer_id": {"type": "string"},
+                "soil_factor": {"type": "number", "minimum": 0, "maximum": 1},
+            }, "required": ["index", "red_layer_id", "nir_layer_id"]},
+            tool_calculate_index,
+        ),
+        ToolSpec(
+            "layer_set_style",
+            "Change a layer's single-band palette/stretch/opacity or its same-scene RGB bands.",
+            {"type": "object", "properties": {
+                "layer_id": {"type": "string"}, "style": {"type": "object"}
+            }, "required": ["layer_id", "style"]},
+            tool_layer_style,
+        ),
+        ToolSpec(
+            "analysis_job_get",
+            "Check an analysis job and retrieve its result when complete. "
+            "Poll using the returned job_id.",
+            {
+                "type": "object", "properties": {"job_id": {"type": "string"}},
+                "required": ["job_id"],
+            },
+            tool_analysis_job_get,
+        ),
+        ToolSpec(
+            "skill_draft",
+            "Draft a safe, natural-language geospatial skill. This only creates a preview; "
+            "it never saves or executes the skill.",
+            {"type": "object", "properties": {
+                "description": {"type": "string", "minLength": 1, "maxLength": 4000},
+                "name": {"type": "string", "maxLength": 80}
+            }, "required": ["description"]},
+            tool_skill_draft,
+        ),
+
         ToolSpec(
             name="memory_search",
             description="Search ingested documents and data notes. Results "

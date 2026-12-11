@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from geomindlite.analysis import register_scene_layers
 from geomindlite.errors import GeoLiteError
 from geomindlite.scenes.adapter import DownloadOutcome, SceneAdapter
 from geomindlite.workspace import Workspace
@@ -167,7 +168,10 @@ async def run_download(
     progress(0.05, "checking-registry")
     existing = find_scene_registration(workspace, roi_id, scene_id)
     if existing is not None:
-        # Reuse: return the existing registration without re-downloading.
+        existing_files = list(Path(existing["directory"]).glob("*.tif*"))
+        register_scene_layers(
+            workspace, existing["id"], existing_files, sensor, existing["digest"]
+        )
         progress(1.0, "done")
         return SceneRegistration(
             scene_row_id=existing["id"],
@@ -204,6 +208,7 @@ async def run_download(
     progress(0.8, "registering")
     digest = bundle_digest(outcome)
     registration = register_scene(workspace, roi_id, outcome, digest, sensor)
+    register_scene_layers(workspace, registration.scene_row_id, outcome.files, sensor, digest)
 
     progress(0.9, "overviews")
     _build_overviews(outcome.files)
