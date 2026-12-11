@@ -40,9 +40,9 @@ PYINSTALLER_ARGS=(
 
 while IFS= read -r -d '' library; do
   PYINSTALLER_ARGS+=(--add-binary "$library:pyogrio.libs")
-done < <(find "$PYOGRIO_LIBS_DIR" -maxdepth 1 -type f \\( -name '*.so' -o -name '*.so.*' \\) -print0 | sort -z)
+done < <(find "$PYOGRIO_LIBS_DIR" -maxdepth 1 -type f \( -name '*.so' -o -name '*.so.*' \) -print0 | sort -z)
 
-if [[ "${#PYINSTALLER_ARGS[@]}" -eq 0 ]] || ! printf '%s\\n' "${PYINSTALLER_ARGS[@]}" | grep -q -- '--add-binary'; then
+if [[ "${#PYINSTALLER_ARGS[@]}" -eq 0 ]] || ! printf '%s\n' "${PYINSTALLER_ARGS[@]}" | grep -q -- '--add-binary'; then
   echo "No native pyogrio wheel libraries found in $PYOGRIO_LIBS_DIR" >&2
   exit 1
 fi
