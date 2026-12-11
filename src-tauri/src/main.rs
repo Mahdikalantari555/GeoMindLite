@@ -15,6 +15,15 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_dialog::DialogExt;
+
+#[tauri::command]
+fn pick_workspace_folder(app: tauri::AppHandle) -> Option<String> {
+    app.dialog()
+        .file()
+        .blocking_pick_folder()
+        .map(|path| path.to_string())
+}
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -154,6 +163,8 @@ fn start_sidecar(resource_dir: &Path) -> Result<(Child, RuntimeBootstrap), Box<d
 
 fn main() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![pick_workspace_folder])
         .setup(|app| {
             let resource_dir = app.path().resource_dir()?;
             let (child, bootstrap) = start_sidecar(&resource_dir)

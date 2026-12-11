@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiUrl, getRuntimeMode, getSessionToken, resetSessionToken, setSessionToken } from "./runtime";
 import { api } from "./api";
-import { mapRequest } from "./runtime";
+import { mapRequest, pickWorkspaceFolder } from "./runtime";
 
 afterEach(() => {
   resetSessionToken();
@@ -68,5 +68,22 @@ describe("runtime adapter", () => {
     expect(getSessionToken()).toBe("temporary");
     setSessionToken(null);
     expect(getSessionToken()).toBeNull();
+  });
+});
+
+describe("desktop native capabilities", () => {
+  it("requests a workspace directory through the narrow Tauri command", async () => {
+    const invoke = vi.fn().mockResolvedValue("/home/user/GeoMindLite");
+    vi.stubGlobal("window", {
+      __GEOMINDLITE_RUNTIME__: { mode: "desktop" },
+      __TAURI__: { core: { invoke } },
+    });
+    await expect(pickWorkspaceFolder()).resolves.toBe("/home/user/GeoMindLite");
+    expect(invoke).toHaveBeenCalledWith("pick_workspace_folder");
+  });
+
+  it("does not invoke native APIs in browser mode", async () => {
+    vi.stubGlobal("window", {});
+    await expect(pickWorkspaceFolder()).resolves.toBeNull();
   });
 });
