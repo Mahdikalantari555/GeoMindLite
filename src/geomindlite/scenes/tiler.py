@@ -33,11 +33,14 @@ def _tile_mercator_bounds(z: int, x: int, y: int) -> tuple[float, float, float, 
     n = 2**z
     left = x / n * 2 * math.pi - math.pi
     right = (x + 1) / n * 2 * math.pi - math.pi
-    north = math.pi - (y / n) * 2 * math.pi
-    south = math.pi - ((y + 1) / n) * 2 * math.pi
+    north_angle = math.pi - (y / n) * 2 * math.pi
+    south_angle = math.pi - ((y + 1) / n) * 2 * math.pi
+    # XYZ tile coordinates are inverse-Mercator angles, not latitudes.
+    north = math.atan(math.sinh(north_angle))
+    south = math.atan(math.sinh(south_angle))
 
-    def to_meters(angle: float) -> float:
-        return math.tan(math.pi / 4 + angle / 2) * _EARTH_RADIUS
+    def to_meters(latitude: float) -> float:
+        return math.log(math.tan(math.pi / 4 + latitude / 2)) * _EARTH_RADIUS
 
     return (
         left * _EARTH_RADIUS,
