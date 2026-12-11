@@ -90,3 +90,32 @@ async def test_time_series_rejects_two_targets(app, client, tmp_path):
         "layer_ids": [layer["id"]], "point": [15, 45], "roi_id": "missing",
     })
     assert response.status_code == 422
+
+
+async def test_roi_statistics_and_time_series(app, client, tmp_path):
+    await seed_scene(app, client, tmp_path)
+    roi_geometry = {
+        "type": "Polygon",
+        "coordinates": [[[15.0, 45.13], [15.03, 45.13], [15.03, 45.16], [15.0, 45.16], [15.0, 45.13]]],
+    }
+    roi = await client.post("/api/v1/rois", json={"name": "Raster footprint", "geometry": roi_geometry})
+    assert roi.status_code == 200
+    roi_id = roi.json()["id"]
+    layers = (await client.get("/api/v1/layers")).json()["layers"]
+    selected = [next(x["id"] for x in layers if x["band"] == band) for band in ("red", "nir")]
+
+    queued = await client.post("/api/v1/analysis/statistics", json={
+        "layer_ids": [selected[0]], "roi_id": roi_id,
+    })
+    stats = await wait_job(client, queued.json()["job_id"])
+    assert stats["status"] == "succeeded", stats
+    assert 0 < stats["result"]["results"][0]["count"] < 256 * 256
+
+    queued = await client.post("/api/v1/analysis/time-series", json={
+        "layer_ids": selected, "roi_id": roi_id,
+    })
+    series = await wait_job(client, queued.json()["job_id"])
+    assert series["status"] == "succeeded", series
+    observations = series["result"]["observations"]
+    assert observations
+    assert all(item["value"] is not None for item in observations)
