@@ -67,6 +67,8 @@ test("Analysis tab runs statistics and spectral-index jobs", async ({ page }) =>
   await page.goto("/");
   await page.getByRole("button", { name: "Analysis" }).click();
   await expect(page.getByText("Spectral index calculator")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Calculate statistics" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Create NDVI layer" })).toBeEnabled();
   await page.getByRole("button", { name: "Calculate statistics" }).click();
   await expect(page.getByText("Analysis result")).toBeVisible();
   await page.getByRole("button", { name: "Create NDVI layer" }).click();
