@@ -67,11 +67,7 @@ fn sidecar_command(resource_dir: &Path) -> Result<Command, Box<dyn Error>> {
     }
 
     if !cfg!(debug_assertions) {
-        return Err(format!(
-            "Packaged Python sidecar is missing: {}",
-            packaged.display()
-        )
-        .into());
+        return Err(format!("Packaged Python sidecar is missing: {}", packaged.display()).into());
     }
 
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
