@@ -4,15 +4,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-# Pyogrio's manylinux wheel stores GDAL and its native dependencies in the
-# sibling pyogrio.libs directory. PyInstaller's package collection does not
-# reliably collect this wheel-level directory, but AppImage's linuxdeploy
-# needs libgdal beside the frozen pyogrio extension to resolve its DT_NEEDED.
+# Some manylinux wheels keep hashed native dependencies in sibling *.libs
+# directories. PyInstaller's --collect-all does not reliably include those
+# wheel-level directories, while linuxdeploy resolves DT_NEEDED entries from
+# the frozen extensions' RUNPATH.
 PYOGRIO_LIBS_DIR="$(uv run python -c 'from pathlib import Path; import pyogrio; print(Path(pyogrio.__file__).resolve().parent.parent / "pyogrio.libs")')"
-if [[ ! -d "$PYOGRIO_LIBS_DIR" ]]; then
-  echo "Expected pyogrio wheel libraries at $PYOGRIO_LIBS_DIR" >&2
-  exit 1
-fi
+NUMPY_LIBS_DIR="$(uv run python -c 'from pathlib import Path; import numpy; print(Path(numpy.__file__).resolve().parent.parent / "numpy.libs")')"
+SCIPY_LIBS_DIR="$(uv run python -c 'from pathlib import Path; import scipy; print(Path(scipy.__file__).resolve().parent.parent / "scipy.libs")')"
 
 PYINSTALLER_ARGS=(
   --clean
@@ -30,6 +28,7 @@ PYINSTALLER_ARGS=(
   --collect-all shapely
   --collect-all PIL
   --collect-all scipy
+  --collect-all numpy
   --collect-all sqlite_vec
   --collect-all rioxarray
   --collect-all xarray
@@ -38,20 +37,42 @@ PYINSTALLER_ARGS=(
   --workpath .pyinstaller-build
 )
 
-while IFS= read -r -d '' library; do
-  PYINSTALLER_ARGS+=(--add-binary "$library:pyogrio.libs")
-done < <(find "$PYOGRIO_LIBS_DIR" -maxdepth 1 -type f \( -name '*.so' -o -name '*.so.*' \) -print0 | sort -z)
+add_wheel_native_libs() {
+  local libs_dir="$1"
+  local destination="$2"
+  local count=0
 
-if [[ "${#PYINSTALLER_ARGS[@]}" -eq 0 ]] || ! printf '%s\n' "${PYINSTALLER_ARGS[@]}" | grep -q -- '--add-binary'; then
-  echo "No native pyogrio wheel libraries found in $PYOGRIO_LIBS_DIR" >&2
-  exit 1
+  if [[ ! -d "$libs_dir" ]]; then
+    echo "Expected wheel native-library directory at $libs_dir" >&2
+    return 1
+  fi
+
+  while IFS= read -r -d '' library; do
+    PYINSTALLER_ARGS+=(--add-binary "$library:$destination")
+    ((count += 1))
+  done < <(find "$libs_dir" -maxdepth 1 -type f \\( -name '*.so' -o -name '*.so.*' \\) -print0 | sort -z)
+
+  if [[ "$count" -eq 0 ]]; then
+    echo "No native shared libraries found in $libs_dir" >&2
+    return 1
+  fi
+  echo "Bundling $count native libraries from $libs_dir into $destination"
+}
+
+add_wheel_native_libs "$PYOGRIO_LIBS_DIR" "pyogrio.libs"
+add_wheel_native_libs "$NUMPY_LIBS_DIR" "numpy.libs"
+if [[ -d "$SCIPY_LIBS_DIR" ]]; then
+  add_wheel_native_libs "$SCIPY_LIBS_DIR" "scipy.libs"
 fi
 
 uv run --with pyinstaller pyinstaller "${PYINSTALLER_ARGS[@]}" src/geomindlite/server/sidecar.py
 
-# Fail early with a clear message instead of letting linuxdeploy report a
-# missing hashed GDAL dependency several minutes into the AppImage build.
-if ! find dist/sidecar/geomindlite-sidecar -type f -name 'libgdal*.so*' -print -quit | grep -q .; then
-  echo "PyInstaller output is missing pyogrio's bundled libgdal shared library" >&2
-  exit 1
-fi
+# Fail early with actionable errors instead of letting linuxdeploy discover
+# missing hashed wheel dependencies late in the AppImage bundling phase.
+SIDECAR_DIR="dist/sidecar/geomindlite-sidecar"
+for required_library in libgdal libscipy_openblas64_; do
+  if ! find "$SIDECAR_DIR" -type f -name "${required_library}*.so*" -print -quit | grep -q .; then
+    echo "PyInstaller output is missing wheel native library: ${required_library}" >&2
+    exit 1
+  fi
+done
