@@ -11,14 +11,10 @@ export class ApiError extends Error {
   }
 }
 
-const TOKEN_KEY = "geomindlite_token";
+import { apiUrl, getSessionToken, setSessionToken } from "./runtime";
 
 function token(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
+  return getSessionToken();
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -28,7 +24,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   };
   const bearer = token();
   if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
-  const response = await fetch(path, { ...init, headers });
+  const response = await fetch(apiUrl(path), { ...init, headers });
   const text = await response.text();
   let body: unknown = null;
   try {
@@ -162,7 +158,7 @@ export async function streamChat(
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const bearer = token();
   if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
-  const response = await fetch("/api/v1/agent/chat", {
+  const response = await fetch(apiUrl("/api/v1/agent/chat"), {
     method: "POST",
     headers,
     body: JSON.stringify({
@@ -217,12 +213,7 @@ export async function readSseStream(
 }
 
 export function setToken(value: string | null) {
-  try {
-    if (value) localStorage.setItem(TOKEN_KEY, value);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    /* storage unavailable */
-  }
+  setSessionToken(value);
 }
 
 // --- type imports are type-only to keep the client tree-shakeable ---
