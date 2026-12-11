@@ -102,7 +102,8 @@ def validate_definition(raw: dict[str, Any], workspace: Any) -> SkillDefinition:
                     or not -180 <= point[0] <= 180 or not -90 <= point[1] <= 90
                 ):
                     raise GeoLiteError(
-                        "invalid_skill", f"Step {index} has an invalid WGS84 point.",\n                        http_status=422
+                        "invalid_skill", f"Step {index} has an invalid WGS84 point.",
+                        http_status=422
                     )
 
         elif step.action == "calculate_index":
@@ -130,7 +131,8 @@ def validate_definition(raw: dict[str, Any], workspace: Any) -> SkillDefinition:
                 for layer_id in ids
             ):
                 raise GeoLiteError(
-                    "invalid_skill", f"Step {index} references an unknown band layer.",\n                    http_status=422
+                    "invalid_skill", f"Step {index} references an unknown band layer.",
+                    http_status=422
                 )
             soil = params.get("soil_factor", 0.5)
             if not isinstance(soil, (int, float)) or not math.isfinite(soil) or not 0 <= soil <= 1:
@@ -146,11 +148,13 @@ def validate_definition(raw: dict[str, Any], workspace: Any) -> SkillDefinition:
                 or not isinstance(style, dict)
             ):
                 raise GeoLiteError(
-                    "invalid_skill", f"Step {index} requires an existing layer and style.",\n                    http_status=422
+                    "invalid_skill", f"Step {index} requires an existing layer and style.",
+                    http_status=422
                 )
             if set(style) - {"renderer", "palette", "min", "max", "opacity", "rgb_bands"}:
                 raise GeoLiteError(
-                    "invalid_skill", f"Step {index} contains unsupported style properties.",\n                    http_status=422
+                    "invalid_skill", f"Step {index} contains unsupported style properties.",
+                    http_status=422
                 )
             renderer = style.get("renderer", "singleband")
             if not isinstance(renderer, str) or renderer not in {"singleband", "rgb"}:
@@ -171,14 +175,20 @@ def validate_definition(raw: dict[str, Any], workspace: Any) -> SkillDefinition:
                     not isinstance(palette, str)
                     or palette not in {"grayscale", "viridis", "rdylgn", "spectral", "magma"}
                 ):
-                    raise GeoLiteError(\n                        "invalid_skill", f"Step {index} uses an unsupported palette.",\n                        http_status=422,\n                    )
+                    raise GeoLiteError(
+                        "invalid_skill", f"Step {index} uses an unsupported palette.",
+                        http_status=422,
+                    )
                 if "min" in style or "max" in style:
                     low, high = style.get("min"), style.get("max")
                     if (
                         not isinstance(low, (int, float)) or not isinstance(high, (int, float))
                         or not math.isfinite(low) or not math.isfinite(high) or low >= high
                     ):
-                        raise GeoLiteError(\n                            "invalid_skill", f"Step {index} has an invalid display range.",\n                            http_status=422,\n                        )
+                        raise GeoLiteError(
+                            "invalid_skill", f"Step {index} has an invalid display range.",
+                            http_status=422,
+                        )
             else:
                 bands = style.get("rgb_bands")
                 if (
@@ -186,7 +196,10 @@ def validate_definition(raw: dict[str, Any], workspace: Any) -> SkillDefinition:
                     or any(not isinstance(band, str) or not band for band in bands)
                     or len(set(bands)) != 3
                 ):
-                    raise GeoLiteError(\n                        "invalid_skill", f"Step {index} requires three distinct RGB bands.",\n                        http_status=422,\n                    )
+                    raise GeoLiteError(
+                        "invalid_skill", f"Step {index} requires three distinct RGB bands.",
+                        http_status=422,
+                    )
 
     return definition
 
@@ -221,7 +234,9 @@ async def draft_skill(workspace: Any, description: str, name: str | None = None)
     try:
         raw = json.loads(reply.text)
     except json.JSONDecodeError as exc:
-        raise GeoLiteError(\n            "invalid_skill_draft", "The model did not return valid JSON.", http_status=502\n        ) from exc
+        raise GeoLiteError(
+            "invalid_skill_draft", "The model did not return valid JSON.", http_status=502
+        ) from exc
     definition = validate_definition(raw, workspace)
     return {"definition": definition.model_dump(), "model": reply.model}
 
@@ -303,10 +318,13 @@ def execute_skill(workspace: Any, run_id: str, skill: dict[str, Any]) -> dict[st
         for step in definition.steps:
             params = step.params
             if step.action == "statistics":
-                output = multi_layer_statistics(\n                    workspace, params["layer_ids"], params.get("roi_id")\n                )
+                output = multi_layer_statistics(
+                    workspace, params["layer_ids"], params.get("roi_id")
+                )
             elif step.action == "time_series":
                 output = extract_time_series(
-                    workspace, params["layer_ids"],\n                    point=params.get("point"), roi_id=params.get("roi_id")
+                    workspace, params["layer_ids"],
+                    point=params.get("point"), roi_id=params.get("roi_id")
                 )
             elif step.action == "calculate_index":
                 output = calculate_index(
