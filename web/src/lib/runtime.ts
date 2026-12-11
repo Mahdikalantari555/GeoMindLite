@@ -9,8 +9,8 @@ export interface RuntimeBootstrap {
 
 declare global {
   interface Window {
-    __GEOMINDLITE_RUNTIME__?: RuntimeBootstrap;
-  __TAURI__?: { core?: { invoke<T>(command: string): Promise<T> } };
+      __GEOMINDLITE_RUNTIME__?: RuntimeBootstrap;
+    __TAURI__?: { core?: { invoke<T>(command: string): Promise<T> } };
   }
 }
 
@@ -68,7 +68,7 @@ export function mapRequest(url: string): { url: string; headers?: Record<string,
 /** Open the native folder picker exposed by the Tauri host. */
 export async function pickWorkspaceFolder(): Promise<string | null> {
   if (getRuntimeMode() !== "desktop") return null;
-  const invoke = bootstrap() && typeof window !== "undefined" ? window.__TAURI__?.core?.invoke : undefined;
-  if (!invoke) throw new Error("The native folder picker is unavailable in this desktop runtime");
-  return invoke<string | null>("pick_workspace_folder");
+  const core = typeof window === "undefined" ? undefined : window.__TAURI__?.core;
+  if (!core) throw new Error("The native folder picker is unavailable in this desktop runtime");
+  return core.invoke<string | null>("pick_workspace_folder");
 }

@@ -135,5 +135,23 @@ jobs:
         run: cargo check --manifest-path src-tauri/Cargo.toml
       - name: Rust lifecycle tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
-      - name: Build Tauri desktop executable
-        run: cargo build --release --manifest-path src-tauri/Cargo.toml
+      - name: Build Linux desktop packages
+        working-directory: src-tauri
+        run: npx --yes @tauri-apps/cli@2 build --ci --bundles deb,appimage
+      - name: Inspect Linux packages
+        run: |
+          set -euo pipefail
+          deb=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name "*.deb" -print -quit)
+          appimage=$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name "*.AppImage" -print -quit)
+          test -n "$deb" && test -s "$deb"
+          test -n "$appimage" && test -s "$appimage"
+          dpkg-deb --contents "$deb" | grep -E "geomindlite-sidecar|GeoMindLite"
+          file "$appimage"
+      - name: Upload Linux desktop packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: geomindlite-linux-desktop
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
