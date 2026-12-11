@@ -133,5 +133,7 @@ jobs:
         run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - name: Check Tauri Rust shell
         run: cargo check --manifest-path src-tauri/Cargo.toml
+      - name: Rust lifecycle tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Build Tauri desktop executable
         run: cargo build --release --manifest-path src-tauri/Cargo.toml

@@ -7,7 +7,7 @@ use std::{
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{mpsc, Mutex},
+    sync::{atomic::{AtomicBool, Ordering}, mpsc, Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -22,7 +22,13 @@ struct RuntimeBootstrap {
 }
 
 struct SidecarState {
-    child: Mutex<Child>,
+    child: Arc<Mutex<Child>>,
+    shutting_down: Arc<AtomicBool>,
+}
+
+fn abort_child(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn stop_child(child: &mut Child) {
@@ -49,8 +55,9 @@ fn stop_child(child: &mut Child) {
 
 impl Drop for SidecarState {
     fn drop(&mut self) {
-        if let Ok(child) = self.child.get_mut() {
-            stop_child(child);
+        self.shutting_down.store(true, Ordering::Release);
+        if let Ok(mut child) = self.child.lock() {
+            stop_child(&mut child);
         }
     }
 }
@@ -112,15 +119,15 @@ fn start_sidecar(resource_dir: &Path) -> Result<(Child, RuntimeBootstrap), Box<d
     let line = match receiver.recv_timeout(Duration::from_secs(30)) {
         Ok(Ok(line)) if !line.trim().is_empty() => line,
         Ok(Ok(_)) => {
-            let _ = child.kill();
+            abort_child(&mut child);
             return Err("Sidecar exited before readiness handshake".into());
         }
         Ok(Err(error)) => {
-            let _ = child.kill();
+            abort_child(&mut child);
             return Err(error.into());
         }
         Err(error) => {
-            let _ = child.kill();
+            abort_child(&mut child);
             return Err(format!("Sidecar startup timed out: {error}").into());
         }
     };
@@ -128,7 +135,7 @@ fn start_sidecar(resource_dir: &Path) -> Result<(Child, RuntimeBootstrap), Box<d
     let bootstrap: RuntimeBootstrap = match serde_json::from_str(line.trim()) {
         Ok(value) => value,
         Err(error) => {
-            let _ = child.kill();
+            abort_child(&mut child);
             return Err(format!("Invalid sidecar readiness message: {error}").into());
         }
     };
@@ -136,7 +143,7 @@ fn start_sidecar(resource_dir: &Path) -> Result<(Child, RuntimeBootstrap), Box<d
         || !bootstrap.api_base_url.starts_with("http://127.0.0.1:")
         || bootstrap.session_token.len() < 32
     {
-        let _ = child.kill();
+        abort_child(&mut child);
         return Err("Sidecar returned an invalid runtime bootstrap".into());
     }
     Ok((child, bootstrap))
@@ -148,8 +155,42 @@ fn main() {
             let resource_dir = app.path().resource_dir()?;
             let (child, bootstrap) = start_sidecar(&resource_dir)
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
+            let child = Arc::new(Mutex::new(child));
+            let shutting_down = Arc::new(AtomicBool::new(false));
             app.manage(SidecarState {
-                child: Mutex::new(child),
+                child: Arc::clone(&child),
+                shutting_down: Arc::clone(&shutting_down),
+            });
+
+            // Do not leave a healthy-looking WebView attached to a dead backend.
+            let monitor_child = Arc::clone(&child);
+            let monitor_shutdown = Arc::clone(&shutting_down);
+            let monitor_app = app.handle().clone();
+            thread::spawn(move || loop {
+                if monitor_shutdown.load(Ordering::Acquire) {
+                    break;
+                }
+                let exit_status = match monitor_child.lock() {
+                    Ok(mut child) => match child.try_wait() {
+                        Ok(status) => status,
+                        Err(error) => {
+                            eprintln!("failed to monitor GeoMindLite sidecar: {error}");
+                            monitor_app.exit(1);
+                            break;
+                        }
+                    },
+                    Err(_) => {
+                        eprintln!("GeoMindLite sidecar process lock was poisoned");
+                        monitor_app.exit(1);
+                        break;
+                    }
+                };
+                if let Some(status) = exit_status {
+                    eprintln!("GeoMindLite sidecar exited unexpectedly: {status}");
+                    monitor_app.exit(1);
+                    break;
+                }
+                thread::sleep(Duration::from_millis(250));
             });
 
             let script = format!(
@@ -170,10 +211,36 @@ fn main() {
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
             if let Some(state) = handle.try_state::<SidecarState>() {
+                state.shutting_down.store(true, Ordering::Release);
                 if let Ok(mut child) = state.child.lock() {
                     stop_child(&mut child);
                 }
             }
         }
     });
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_child_terminates_and_reaps_process() {
+        let mut child = Command::new("sh")
+            .args(["-c", "sleep 30"])
+            .spawn()
+            .expect("spawn test child");
+        stop_child(&mut child);
+        assert!(child.try_wait().expect("wait for child").is_some());
+    }
+
+    #[test]
+    fn abort_child_kills_and_reaps_process() {
+        let mut child = Command::new("sh")
+            .args(["-c", "sleep 30"])
+            .spawn()
+            .expect("spawn test child");
+        abort_child(&mut child);
+        assert!(child.try_wait().expect("wait for child").is_some());
+    }
 }
