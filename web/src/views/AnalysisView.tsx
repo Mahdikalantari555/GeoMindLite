@@ -18,6 +18,88 @@ async function waitForJob(jobId: string): Promise<Job> {
   throw new Error("Analysis timed out. Check the Jobs API for its final status.");
 }
 
+
+type Observation = {
+  layer_id: string;
+  date: string | null;
+  sensor: string | null;
+  band: string;
+  value: number | null;
+  valid_pixels: number;
+};
+
+const SERIES_COLORS = ["#34d399", "#60a5fa", "#fbbf24", "#c084fc", "#fb7185", "#22d3ee"];
+
+function exportTimeSeries(observations: Observation[]) {
+  const columns = ["date", "layer_id", "sensor", "band", "value", "valid_pixels"];
+  const escape = (value: unknown) => {
+    const text = value == null ? "" : String(value);
+    return /[",\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  };
+  const csv = [columns.join(","), ...observations.map((item) =>
+    columns.map((key) => escape(item[key as keyof Observation])).join(","),
+  )].join("\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "geomindlite-time-series.csv";
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function TimeSeriesChart({ observations }: { observations: Observation[] }) {
+  const dates = [...new Set(observations.map((item) => item.date ?? "Undated"))].sort();
+  const bands = [...new Set(observations.map((item) => item.band))];
+  const values = observations.flatMap((item) => item.value == null ? [] : [item.value]);
+  if (values.length === 0) return <p className="text-xs text-neutral-500">No valid observations to plot.</p>;
+  const minimum = Math.min(...values);
+  const maximum = Math.max(...values);
+  const range = maximum - minimum || 1;
+  const x = (date: string) => 28 + (dates.indexOf(date) / Math.max(1, dates.length - 1)) * 264;
+  const y = (value: number) => 112 - ((value - minimum) / range) * 88;
+  return (
+    <div className="space-y-2">
+      <svg viewBox="0 0 320 144" role="img" aria-label="Time-series observations by band" className="w-full">
+        <line x1="28" y1="112" x2="292" y2="112" stroke="#525252" strokeWidth="1" />
+        <line x1="28" y1="24" x2="28" y2="112" stroke="#525252" strokeWidth="1" />
+        <text x="24" y="17" textAnchor="end" fill="#a3a3a3" fontSize="8">{maximum.toFixed(3)}</text>
+        <text x="24" y="124" textAnchor="end" fill="#a3a3a3" fontSize="8">{minimum.toFixed(3)}</text>
+        {dates.map((date, index) => (
+          <text key={date} x={x(date)} y="130" textAnchor={index === 0 ? "start" : index === dates.length - 1 ? "end" : "middle"} fill="#a3a3a3" fontSize="7">
+            {date === "Undated" ? date : date.slice(5, 10)}
+          </text>
+        ))}
+        {bands.map((band, index) => {
+          const points = observations.filter((item) => item.band === band);
+          const segments: string[] = [];
+          let current = "";
+          for (const point of points) {
+            if (point.value == null) {
+              if (current) segments.push(current);
+              current = "";
+            } else {
+              current += (current ? " L" : "M") + " " + x(point.date ?? "Undated") + " " + y(point.value);
+            }
+          }
+          if (current) segments.push(current);
+          return <g key={band}>
+            {segments.map((path, segment) => <path key={segment} d={path} fill="none" stroke={SERIES_COLORS[index % SERIES_COLORS.length]} strokeWidth="2" />)}
+            {points.filter((point) => point.value != null).map((point) => (
+              <circle key={point.layer_id} cx={x(point.date ?? "Undated")} cy={y(point.value!)} r="2.5" fill={SERIES_COLORS[index % SERIES_COLORS.length]} />
+            ))}
+          </g>;
+        })}
+      </svg>
+      <div className="flex flex-wrap gap-3 text-[10px] text-neutral-400">
+        {bands.map((band, index) => <span key={band} className="flex items-center gap-1">
+          <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: SERIES_COLORS[index % SERIES_COLORS.length] }} />
+          {band}
+        </span>)}
+      </div>
+    </div>
+  );
+}
+
 export function AnalysisView() {
   const [layers, setLayers] = useState<Layer[]>([]);
   const [rois, setRois] = useState<Roi[]>([]);
@@ -224,8 +306,16 @@ export function AnalysisView() {
               ))}
             </div>
           )}
-          {Array.isArray((result as { observations?: unknown[] }).observations) && (
-            <div className="max-h-52 overflow-y-auto">
+          {Array.isArray((result as { observations?: unknown[] }).observations) && (() => {
+            const observations = (result as { observations: Observation[] }).observations;
+            return (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-neutral-400">{observations.length} observations · {(result as { missing_observations?: number }).missing_observations ?? 0} missing</span>
+                <Button variant="secondary" onClick={() => exportTimeSeries(observations)}>Export CSV</Button>
+              </div>
+              <TimeSeriesChart observations={observations} />
+              <div className="max-h-52 overflow-y-auto">
               <table className="w-full text-left text-xs">
                 <thead><tr className="text-neutral-500"><th className="py-1">Date</th><th>Band</th><th>Value</th><th>Valid</th></tr></thead>
                 <tbody>
@@ -239,8 +329,10 @@ export function AnalysisView() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
-          )}
+            );
+          })()}
           <details className="mt-2">
             <summary className="cursor-pointer text-xs text-neutral-500">Raw JSON</summary>
             <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-[10px]">{JSON.stringify(result, null, 2)}</pre>
