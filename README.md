@@ -12,6 +12,9 @@ Under construction — spec-driven development in the open, one OpenSpec change 
 
 ## Status
 
+- Analysis and Skills React views are now connected to the existing `/api/v1` raster-analysis and safe-skill endpoints; frontend build/type/test execution is pending CI verification.
+
+
 | Capability | Change | State |
 |---|---|---|
 | Workspace + storage | `bootstrap-workspace-storage` | **done** |

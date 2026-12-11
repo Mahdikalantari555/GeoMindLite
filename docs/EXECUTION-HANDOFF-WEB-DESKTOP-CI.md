@@ -113,3 +113,13 @@ Live satellite acquisition is a separate smoke test and must not be required by 
 - [ ] Tauri compile/package CI passes.
 - [ ] Documentation and OpenSpec reflect verified behavior.
 - [ ] Commits, push, remote HEAD, and latest CI status verified.
+
+
+## Follow-up implementation (2026-12-11)
+
+The React integration was added in commit `bcbdce6777f5ff15158274f4237d313fc000e365`:
+- Added Analysis and Skills navigation/views.
+- Added typed API methods for layer catalogue, statistics, spectral-index jobs, skill drafting, validation/save, execution and run history.
+- The views use the existing asynchronous job API and surface backend errors.
+
+This is source implementation only. TypeScript, Vitest, Vite build, backend tests and browser interaction have **not** been executed in this environment. The feature tasks remain unchecked until CI/local execution confirms them. The current Analysis view intentionally exposes the layer catalogue, multi-layer statistics and NDVI/SAVI/EVI generation; ROI/time-series UI, richer result visualizations and style editing remain follow-up work.

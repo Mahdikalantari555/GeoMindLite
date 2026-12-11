@@ -102,3 +102,12 @@ The GitHub branch and starting commit were inspected remotely. The current execu
 - [ ] 11.6 Run local real-data and native desktop smoke tests; record platform and dataset details.
   - Expected: measured outputs and known limitations; no synthetic test represented as real-data verification.
   - Prerequisite: user-provided local raster data and desktop-capable Linux environment.
+
+
+## 12. Remote source implementation (2026-12-11)
+
+- [ ] 12.1 Run TypeScript, Vitest and Vite build against the Analysis/Skills UI commit `bcbdce6`; fix all failures.
+- [ ] 12.2 Exercise Analysis workflows with synthetic GeoTIFF fixtures: layer catalogue, multi-layer statistics and NDVI/SAVI/EVI job completion.
+- [ ] 12.3 Exercise Skills draft → inspect/edit → server validation/save → execute → history with a configured test LLM or deterministic draft fixture.
+- [ ] 12.4 Complete remaining Analysis UX: ROI selection, time-series extraction/chart/export, layer style controls and structured result rendering.
+- [ ] 12.5 Run browser-level tests for Analysis and Skills empty/loading/error/success states.
