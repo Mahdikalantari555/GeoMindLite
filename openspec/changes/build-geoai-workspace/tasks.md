@@ -69,7 +69,7 @@
 - [ ] 9.3 Implement clean shutdown, startup timeout/failure handling and orphan-process regression tests.
 - [x] 9.4 Add native workspace folder picker and least-privilege Tauri capabilities. Compiles in CI; native GUI interaction still requires desktop-host verification.
 - [ ] 9.5 Bundle React assets and onedir Python sidecar with GDAL/PROJ runtime assets.
-- [x] 9.6 Build and inspect the Debian package and smoke-test the bundled sidecar in CI. Native package launch and AppImage are not verified; AppImage deferred after linuxdeploy failures.
+- [ ] 9.6 Verify Debian-only package assembly and content inspection in the current CI run, then smoke-test the installed package on a desktop host. Sidecar smoke passes; AppImage deferred after linuxdeploy failures.
 
 ## 10. Documentation, quality and delivery
 - [x] 10.1 Update README and execution handoff with current CI evidence, native picker, chart/export and packaging limitations.
@@ -124,8 +124,8 @@ The repository was developed through GitHub remote commits on feat/geoai-workspa
 ## 17. Latest delivery (2026-12-11)
 
 - Branch: feat/geoai-workspace-platform
-- Latest commit before this documentation update: 5acc5b5fee9717f3344bc95102988b2a4a70ce70
-- CI run: [48846786886](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48846786886)
-- Verified: Ruff + 107 pytest tests; TypeScript, Vitest, Vite build; 2 Playwright mocked-gateway tests; PyInstaller sidecar startup/auth smoke; Rust formatting, cargo check and lifecycle tests; Debian package assembly/content inspection.
+- Latest commit before this documentation update: e87b05134ab2595de780464c3df1f6d9586cf5d8
+- Verified CI run: [48845106366](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48845106366); Debian-only rerun: pending.
+- Verified: Ruff + 107 pytest tests; TypeScript, Vitest, Vite build; 2 Playwright mocked-gateway tests; PyInstaller sidecar startup/auth smoke; Rust formatting, cargo check and lifecycle tests. Debian .deb was produced, but package inspection/upload were skipped after AppImage bundling failed.
 - Not verified: native Tauri window launch, installed .deb runtime, AppImage, real MPC archive, real-backend Playwright.
-- AppImage is intentionally not a required CI artifact until linuxdeploy/FUSE is reliable on the hosted runner.
+- Debian-only package inspection is pending; AppImage is intentionally not a required CI artifact until linuxdeploy/FUSE is reliable on the hosted runner.

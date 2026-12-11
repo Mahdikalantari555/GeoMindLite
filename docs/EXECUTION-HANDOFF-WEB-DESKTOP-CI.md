@@ -2,7 +2,7 @@
 
 Date: 2026-12-11  
 Branch: feat/geoai-workspace-platform  
-Latest source commit at handoff preparation: 5acc5b5fee9717f3344bc95102988b2a4a70ce70
+Latest source commit at handoff preparation: e87b05134ab2595de780464c3df1f6d9586cf5d8
 
 ## Verified implementation
 
@@ -16,7 +16,7 @@ Latest source commit at handoff preparation: 5acc5b5fee9717f3344bc95102988b2a4a7
 
 ## CI evidence
 
-Latest run [48846786886](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48846786886), commit 5acc5b5fee9717f3344bc95102988b2a4a70ce70:
+Verified run [48845106366](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48845106366), commit 6a5c5aa:
 
 | Job | Result |
 |---|---|
@@ -25,10 +25,9 @@ Latest run [48846786886](https://github.com/Mahdikalantari555/GeoMindLite/action
 | Playwright | PASS — 2 mocked-gateway UI workflows, including chart/CSV export |
 | PyInstaller sidecar build + startup/auth smoke | PASS |
 | Rust fmt + cargo check + lifecycle tests | PASS |
-| Debian package assembly + content inspection | PASS |
+| Debian package | .deb was produced; combined AppImage bundle failed, so inspection/upload were skipped |
 
-This run does not prove a native Tauri window was launched or an installed .deb was run on a desktop session. AppImage bundling is deferred: linuxdeploy failed on the hosted runner despite an extract-and-run attempt. Real MPC data and real-backend Playwright are also not verified.
-
+A Debian-only build/inspection workflow has been pushed. Its new CI run is pending; do not mark package inspection green until that run completes. Native Tauri window launch, installed .deb runtime, AppImage, real MPC data and real-backend Playwright are not verified.
 ## Changes since the initial handoff
 
 - MapLibre tile URLs now use the active desktop API origin; bearer auth is scoped to gateway API URLs.
@@ -37,7 +36,7 @@ This run does not prove a native Tauri window was launched or an installed .deb 
 - Native Tauri workspace folder picker added with dialog capability and runtime bridge.
 - Time-series chart and CSV export added; mocked Playwright coverage extended.
 - Synthetic ROI statistics/time-series and real-backend saved-Skill execution/history tests added.
-- Debian package build and inspection added to CI. AppImage remains deferred after linuxdeploy failure.
+- Debian-only package build and inspection added to CI after combined AppImage bundling failed; latest package-only run is pending. AppImage remains deferred.
 - Tauri frontend build path now resolves from repo-root or src-tauri CLI working directories.
 ## Changes after the green run
 
@@ -49,7 +48,7 @@ CI runs for these later commits were queued/in progress when this handoff was wr
 
 ## Remaining implementation
 
-1. **Desktop runtime validation:** run the Debian package on a desktop-capable Linux host; exercise native folder selection; verify packaged GDAL/PROJ runtime assets.
+1. **Desktop runtime validation:** verify the Debian-only CI package build/inspection; then run the package on a desktop-capable Linux host and exercise native folder selection and GDAL/PROJ assets.
 2. **Packaging:** revisit AppImage/linuxdeploy on a runner with verified FUSE support; the Debian package builds in CI but has not been installed/launched here.
 3. **Web production mode:** implement and verify a secure local-browser launch/bootstrap flow; current same-origin adapter alone is not a production authentication/bootstrap implementation.
 4. **Real integration tests:** replace the gateway mock in Playwright with a deterministic FastAPI/GeoTIFF test server. Backend ROI analysis and saved-Skill execution are already covered by pytest integration tests.

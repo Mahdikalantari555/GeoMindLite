@@ -30,18 +30,20 @@ Under construction — spec-driven development in the open. See openspec/ for au
 
 ## Verified CI evidence
 
-Latest run [48846786886](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48846786886) on commit 5acc5b5.
+Verified run [48845106366](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48845106366):
 
 - Python: Ruff passed; **107 tests passed**.
 - Frontend: TypeScript, Vitest and Vite production build passed.
 - Playwright: **2 mocked-gateway browser tests passed** (Analysis and Skills workflows).
 - Desktop: PyInstaller sidecar build and startup/auth smoke passed; Rust formatting, cargo check and lifecycle tests passed.
-- Debian installer: package assembly is enabled in CI and its contents are inspected for the app and bundled sidecar.
+- The Debian package build produced its .deb before the combined AppImage step failed; package inspection/upload were skipped in that run.
+- A Debian-only package build and inspection workflow has now been pushed; its CI run is pending.
 - Native Tauri window/folder-dialog interaction, installed-package launch, real MPC data and full real-backend Playwright are not verified here.
-- AppImage is deferred because linuxdeploy execution remained unreliable on the hosted runner.
+- AppImage is deferred because linuxdeploy execution remains unreliable on the hosted runner.
 
 ## Remaining work
 
+- Verify the Debian-only package build and inspect its contents in the latest CI run.
 - Launch and interact with the Debian package on a desktop-capable Linux host; verify native folder dialog and packaged GDAL/PROJ runtime assets.
 - Revisit AppImage packaging on a runner with a verified linuxdeploy/FUSE setup.
 - Complete secure local-browser production bootstrap and authentication lifecycle.
