@@ -57,6 +57,9 @@ describe("runtime adapter", () => {
     expect(mapRequest("https://tiles.example.org/1/2/3.png")).toEqual({
       url: "https://tiles.example.org/1/2/3.png",
     });
+    expect(mapRequest("https://tiles.example.org/api/tiles/1/2/3.png")).toEqual({
+      url: "https://tiles.example.org/api/tiles/1/2/3.png",
+    });
   });
 
   it("allows an in-memory token override without browser storage", () => {

@@ -47,7 +47,18 @@ export function resetSessionToken(): void {
 /** Attach the ephemeral bearer only to API resources fetched by MapLibre. */
 export function mapRequest(url: string): { url: string; headers?: Record<string, string> } {
   const sessionToken = getSessionToken();
-  if (sessionToken && url.includes("/api/")) {
+  if (!sessionToken) return { url };
+
+  const apiBase = bootstrap()?.apiBaseUrl;
+  const apiOrigin = apiBase
+    ? new URL(apiBase).origin
+    : typeof window !== "undefined"
+      ? window.location.origin
+      : "";
+  if (!apiOrigin) return { url };
+
+  const target = new URL(url, apiOrigin);
+  if (target.origin === apiOrigin && target.pathname.startsWith("/api/")) {
     return { url, headers: { Authorization: `Bearer ${sessionToken}` } };
   }
   return { url };
