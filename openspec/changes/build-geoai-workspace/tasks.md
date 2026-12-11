@@ -69,11 +69,11 @@
 - [ ] 9.3 Implement clean shutdown, startup timeout/failure handling and orphan-process regression tests.
 - [x] 9.4 Add native workspace folder picker and least-privilege Tauri capabilities. Compiles in CI; native GUI interaction still requires desktop-host verification.
 - [ ] 9.5 Bundle React assets and onedir Python sidecar with GDAL/PROJ runtime assets.
-- [ ] 9.6 Verify Debian-only package assembly and content inspection in the current CI run, then smoke-test the installed package on a desktop host. Sidecar smoke passes; AppImage deferred after linuxdeploy failures.
+- [x] 9.6 Verify Debian-only package assembly and content inspection in CI run 48848184976; the .deb artifact was uploaded. Installed-package desktop smoke remains pending. AppImage deferred after linuxdeploy failures.
 
 ## 10. Documentation, quality and delivery
 - [x] 10.1 Update README and execution handoff with current CI evidence, native picker, chart/export and packaging limitations.
-- [ ] 10.2 Run uv run pytest, uv run ruff check src tests, cd web && bun run check && bun test && bun run build.
+- [x] 10.2 Run backend Ruff + pytest (107 passed) and frontend TypeScript + Vitest + Vite build in CI run 48848184976.
 - [ ] 10.3 Run mock end-to-end workflow: import/acquire → layers → multi-layer stats → index → style → time series → create/run skill.
 - [ ] 10.4 Run live data smoke separately and label it live; do not conflate with mock verification.
 - [ ] 10.5 Review full diff, update task/status docs, group related changes into meaningful commits, and publish branch/PR for review.
@@ -84,10 +84,10 @@ The repository was developed through GitHub remote commits on feat/geoai-workspa
 
 - [ ] 11.1 Inspect local checkout, branch, working tree and submodule before local/native execution.
   - git status --short --branch && git log -5 --oneline --decorate && git submodule status
-- [x] 11.2 Execute backend, frontend and desktop CI checks on GitHub Actions (green run 48830558363; see handoff). This is CI evidence, not a local workstation run.
+- [x] 11.2 Execute backend, frontend, browser and desktop CI checks on GitHub Actions (green run 48848184976; see handoff). This is CI evidence, not a local workstation run.
 - [x] 11.3 Implement Analysis and Skills React workflows and run mocked Playwright happy-path coverage.
 - [ ] 11.4 Complete Web/Tauri production runtime lifecycle, native folder selection, child crash handling, installer packaging and native GUI verification.
-- [x] 11.5 Add GitHub Actions jobs for Python, frontend, mocked Playwright and Linux sidecar/Tauri compile; green run 48830558363.
+- [x] 11.5 Add GitHub Actions jobs for Python, frontend, mocked Playwright and Linux sidecar/Tauri Debian packaging; green run 48848184976.
 - [ ] 11.6 Run local real-data and live MPC smoke tests; no real-data result is claimed.
 
 ## 12. Remote implementation and UI coverage
@@ -124,8 +124,17 @@ The repository was developed through GitHub remote commits on feat/geoai-workspa
 ## 17. Latest delivery (2026-12-11)
 
 - Branch: feat/geoai-workspace-platform
-- Latest commit before this documentation update: e87b05134ab2595de780464c3df1f6d9586cf5d8
-- Verified CI run: [48845106366](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48845106366); Debian-only rerun: pending.
-- Verified: Ruff + 107 pytest tests; TypeScript, Vitest, Vite build; 2 Playwright mocked-gateway tests; PyInstaller sidecar startup/auth smoke; Rust formatting, cargo check and lifecycle tests. Debian .deb was produced, but package inspection/upload were skipped after AppImage bundling failed.
+- Latest verified source commit: be8e85a0355f04519b7652c509ad8624d6030808
+- Verified CI run: [48848184976](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48848184976) — all four jobs passed.
+- Verified: Ruff + 107 pytest tests; TypeScript, Vitest, Vite build; 2 Playwright mocked-gateway tests; PyInstaller sidecar startup/auth smoke; Rust formatting, cargo check and lifecycle tests; Debian package build, content inspection and artifact upload.
+- Artifact: `geomindlite-linux-deb` (about 331 MiB).
 - Not verified: native Tauri window launch, installed .deb runtime, AppImage, real MPC archive, real-backend Playwright.
-- Debian-only package inspection is pending; AppImage is intentionally not a required CI artifact until linuxdeploy/FUSE is reliable on the hosted runner.
+
+
+## 18. Latest verified CI and Debian artifact (2026-12-11)
+
+- [x] 18.1 Confirm all four CI jobs pass on branch head `be8e85a0355f04519b7652c509ad8624d6030808` (run [48848184976](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48848184976)).
+- [x] 18.2 Confirm Debian package content inspection and artifact upload (`geomindlite-linux-deb`).
+- [ ] 18.3 Install and launch the Debian package on a desktop Linux host; exercise native folder selection.
+- [ ] 18.4 AppImage build and runtime verification; currently deferred after linuxdeploy failures.
+- [ ] 18.5 Run real MPC archive smoke and real-backend browser E2E.

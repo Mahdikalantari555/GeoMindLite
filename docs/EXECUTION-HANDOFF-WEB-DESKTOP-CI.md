@@ -2,7 +2,7 @@
 
 Date: 2026-12-11  
 Branch: feat/geoai-workspace-platform  
-Latest source commit at handoff preparation: e87b05134ab2595de780464c3df1f6d9586cf5d8
+Latest verified source commit: be8e85a0355f04519b7652c509ad8624d6030808
 
 ## Verified implementation
 
@@ -16,7 +16,7 @@ Latest source commit at handoff preparation: e87b05134ab2595de780464c3df1f6d9586
 
 ## CI evidence
 
-Verified run [48845106366](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48845106366), commit 6a5c5aa:
+Verified run [48848184976](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48848184976), commit be8e85a:
 
 | Job | Result |
 |---|---|
@@ -25,9 +25,9 @@ Verified run [48845106366](https://github.com/Mahdikalantari555/GeoMindLite/acti
 | Playwright | PASS — 2 mocked-gateway UI workflows, including chart/CSV export |
 | PyInstaller sidecar build + startup/auth smoke | PASS |
 | Rust fmt + cargo check + lifecycle tests | PASS |
-| Debian package | .deb was produced; combined AppImage bundle failed, so inspection/upload were skipped |
+| Debian package | PASS — Debian package built, inspected for application + sidecar payload, and uploaded as CI artifact |
 
-A Debian-only build/inspection workflow has been pushed. Its new CI run is pending; do not mark package inspection green until that run completes. Native Tauri window launch, installed .deb runtime, AppImage, real MPC data and real-backend Playwright are not verified.
+The Debian-only build, package-content inspection and artifact upload are verified in run 48848184976. The artifact is `geomindlite-linux-deb` (about 331 MiB). AppImage is deliberately excluded after repeated linuxdeploy failures. Native Tauri window launch, installed .deb runtime, real MPC data and real-backend Playwright are not verified.
 ## Changes since the initial handoff
 
 - MapLibre tile URLs now use the active desktop API origin; bearer auth is scoped to gateway API URLs.
@@ -38,18 +38,20 @@ A Debian-only build/inspection workflow has been pushed. Its new CI run is pendi
 - Synthetic ROI statistics/time-series and real-backend saved-Skill execution/history tests added.
 - Debian-only package build and inspection added to CI after combined AppImage bundling failed; latest package-only run is pending. AppImage remains deferred.
 - Tauri frontend build path now resolves from repo-root or src-tauri CLI working directories.
-## Changes after the green run
+## Latest delivery update
 
-- 47d3b5e — map tile URLs now resolve against the active desktop API base URL; MapLibre attaches the ephemeral bearer only to gateway API requests.
-- cc9f9f8 — Vitest coverage for desktop tile URL resolution and token forwarding.
-- c560ad1 — remove module-level asyncio markers that incorrectly marked synchronous tests; async tests retain explicit markers.
-
-CI runs for these later commits were queued/in progress when this handoff was written. Do not mark the latest branch green until their runs complete.
+- Branch head: `be8e85a0355f04519b7652c509ad8624d6030808` (`docs: correct Debian packaging verification status`).
+- Latest complete CI run: [48848184976](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48848184976) — all four jobs passed.
+- Python: Ruff clean; 107 pytest tests passed.
+- Web: TypeScript, Vitest and Vite production build passed.
+- Browser: 2 Playwright workflows passed; these use a mocked gateway, not a real backend.
+- Desktop: PyInstaller sidecar startup/auth smoke, Rust fmt/check/lifecycle tests and Debian package build/content inspection passed.
+- Artifact: `geomindlite-linux-deb` uploaded successfully (about 331 MiB). AppImage is not part of the verified build.
 
 ## Remaining implementation
 
-1. **Desktop runtime validation:** verify the Debian-only CI package build/inspection; then run the package on a desktop-capable Linux host and exercise native folder selection and GDAL/PROJ assets.
-2. **Packaging:** revisit AppImage/linuxdeploy on a runner with verified FUSE support; the Debian package builds in CI but has not been installed/launched here.
+1. **Desktop runtime validation:** install and launch the verified Debian artifact on a desktop-capable Linux host; exercise native folder selection and GDAL/PROJ assets.
+2. **Packaging:** AppImage remains deferred; revisit linuxdeploy on a runner with a verified FUSE/extract-and-run setup. The Debian artifact has not been installed/launched here.
 3. **Web production mode:** implement and verify a secure local-browser launch/bootstrap flow; current same-origin adapter alone is not a production authentication/bootstrap implementation.
 4. **Real integration tests:** replace the gateway mock in Playwright with a deterministic FastAPI/GeoTIFF test server. Backend ROI analysis and saved-Skill execution are already covered by pytest integration tests.
 5. **Analysis UX:** finish the symbology/style editor; time-series chart and CSV export are implemented.
