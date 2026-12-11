@@ -83,7 +83,7 @@ test("Skills tab drafts, validates, saves and runs a workflow", async ({ page })
   await page.getByRole("button", { name: "Generate draft" }).click();
   await expect(page.getByText("Review and save")).toBeVisible();
   await page.getByRole("button", { name: "Validate and save version" }).click();
-  await expect(page.getByText("Field health check")).toBeVisible();
+  await expect(page.getByText("Field health check").first()).toBeVisible();
   await page.getByRole("button", { name: "Run skill" }).click();
   await expect(page.getByText("succeeded")).toBeVisible();
 });
