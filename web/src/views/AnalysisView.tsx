@@ -312,7 +312,7 @@ export function AnalysisView() {
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs text-neutral-400">{observations.length} observations · {(result as { missing_observations?: number }).missing_observations ?? 0} missing</span>
-                <Button variant="secondary" onClick={() => exportTimeSeries(observations)}>Export CSV</Button>
+                <Button variant="ghost" onClick={() => exportTimeSeries(observations)}>Export CSV</Button>
               </div>
               <TimeSeriesChart observations={observations} />
               <div className="max-h-52 overflow-y-auto">
