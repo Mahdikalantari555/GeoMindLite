@@ -11,6 +11,7 @@ cd "$ROOT"
 PYOGRIO_LIBS_DIR="$(uv run python -c 'from pathlib import Path; import pyogrio; print(Path(pyogrio.__file__).resolve().parent.parent / "pyogrio.libs")')"
 NUMPY_LIBS_DIR="$(uv run python -c 'from pathlib import Path; import numpy; print(Path(numpy.__file__).resolve().parent.parent / "numpy.libs")')"
 RASTERIO_LIBS_DIR="$(uv run python -c 'from pathlib import Path; import rasterio; print(Path(rasterio.__file__).resolve().parent.parent / "rasterio.libs")')"
+GOOGLE_CRC32C_LIBS_DIR="$(uv run python -c 'from pathlib import Path; import google_crc32c; print(Path(google_crc32c.__file__).resolve().parent.parent / "google_crc32c.libs")')"
 SCIPY_LIBS_DIR="$(uv run python -c 'from pathlib import Path; import scipy; print(Path(scipy.__file__).resolve().parent.parent / "scipy.libs")')"
 
 PYINSTALLER_ARGS=(
@@ -62,6 +63,7 @@ add_wheel_native_libs() {
 
 add_wheel_native_libs "$PYOGRIO_LIBS_DIR" "pyogrio.libs"
 add_wheel_native_libs "$RASTERIO_LIBS_DIR" "rasterio.libs"
+add_wheel_native_libs "$GOOGLE_CRC32C_LIBS_DIR" "google_crc32c.libs"
 add_wheel_native_libs "$NUMPY_LIBS_DIR" "numpy.libs"
 if [[ -d "$SCIPY_LIBS_DIR" ]]; then
   add_wheel_native_libs "$SCIPY_LIBS_DIR" "scipy.libs"
@@ -72,7 +74,7 @@ uv run --with pyinstaller pyinstaller "${PYINSTALLER_ARGS[@]}" src/geomindlite/s
 # Fail early with actionable errors instead of letting linuxdeploy discover
 # missing hashed wheel dependencies late in the AppImage bundling phase.
 SIDECAR_DIR="dist/sidecar/geomindlite-sidecar"
-for required_library in libgdal libscipy_openblas64_; do
+for required_library in libgdal libscipy_openblas64_ libcrc32c; do
   if ! find "$SIDECAR_DIR" -type f -name "${required_library}*.so*" -print -quit | grep -q .; then
     echo "PyInstaller output is missing wheel native library: ${required_library}" >&2
     exit 1
