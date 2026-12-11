@@ -5,10 +5,12 @@ import { Topbar } from "./components/Topbar";
 import { AcquireView } from "./views/AcquireView";
 import { KnowledgeView } from "./views/KnowledgeView";
 import { SettingsView } from "./views/SettingsView";
+import { AnalysisView } from "./views/AnalysisView";
+import { SkillsView } from "./views/SkillsView";
 import { StoreProvider, useStore } from "./lib/store";
 import { cx } from "./components/ui";
 
-type Tab = "acquire" | "knowledge" | "settings";
+type Tab = "acquire" | "knowledge" | "analysis" | "skills" | "settings";
 
 function Shell() {
   const [tab, setTab] = useState<Tab>("acquire");
@@ -35,6 +37,8 @@ function Shell() {
             [
               ["acquire", "Acquire"],
               ["knowledge", "Knowledge"],
+              ["analysis", "Analysis"],
+              ["skills", "Skills"],
               ["settings", "Settings"],
             ] as [Tab, string][]
           ).map(([key, label]) => (
@@ -56,6 +60,8 @@ function Shell() {
         <div className="w-80 shrink-0 overflow-y-auto border-e border-neutral-800 bg-neutral-900/30">
           {tab === "acquire" && <AcquireView map={map} />}
           {tab === "knowledge" && <KnowledgeView />}
+          {tab === "analysis" && <AnalysisView />}
+          {tab === "skills" && <SkillsView />}
           {tab === "settings" && <SettingsView />}
         </div>
 
