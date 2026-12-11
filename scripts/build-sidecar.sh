@@ -50,7 +50,7 @@ add_wheel_native_libs() {
   while IFS= read -r -d '' library; do
     PYINSTALLER_ARGS+=(--add-binary "$library:$destination")
     ((count += 1))
-  done < <(find "$libs_dir" -maxdepth 1 -type f \\( -name '*.so' -o -name '*.so.*' \\) -print0 | sort -z)
+  done < <(find "$libs_dir" -maxdepth 1 -type f \( -name '*.so' -o -name '*.so.*' \) -print0 | sort -z)
 
   if [[ "$count" -eq 0 ]]; then
     echo "No native shared libraries found in $libs_dir" >&2
