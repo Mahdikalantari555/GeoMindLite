@@ -77,3 +77,28 @@
 - [ ] 10.3 Run mock end-to-end workflow: import/acquire → layers → multi-layer stats → index → style → time series → create/run skill.
 - [ ] 10.4 Run live data smoke separately and label it live; do not conflate with mock verification.
 - [ ] 10.5 Review full diff, update task/status docs, group related changes into meaningful commits, and publish branch/PR for review.
+
+## 11. Execution evidence and environment blockers (2026-12-11)
+
+The GitHub branch and starting commit were inspected remotely. The current execution environment did not provide a checked-out repository, shell, Python/Bun/Rust toolchains, browser, or CI runner. Therefore these tasks are intentionally **not marked complete**:
+
+- [ ] 11.1 Obtain a local/Codex checkout of `feat/geoai-workspace-platform`; verify `git status`, upstream, submodule state, and latest HEAD.
+  - Command: `git status --short --branch && git log -5 --oneline --decorate && git submodule status`
+  - Expected: correct branch, understood local modifications, and known submodule revision.
+  - Prerequisite: repository checkout with Git access.
+- [ ] 11.2 Run and record baseline backend/frontend checks before edits.
+  - Commands: `uv sync --group dev && uv run pytest && uv run ruff check src tests`; then `cd web && bun install --frozen-lockfile && bun run check && bun test && bun run build`.
+  - Expected: actual exit codes and captured output; fix baseline defects before attributing failures to new work.
+  - Prerequisite: Python 3.12, uv, Bun, dependency/network access.
+- [ ] 11.3 Implement and test Analysis and Skills React workflows against current router contracts.
+  - Expected: functional workflows and component tests, not render-only assertions.
+  - Prerequisite: checkout and executable frontend/backend toolchains.
+- [ ] 11.4 Implement shared Web/Tauri runtime, Tauri v2 shell, sidecar, and Linux packaging.
+  - Expected: independent Web mode; desktop readiness/auth handshake; graceful and failure shutdown; reproducible package.
+  - Prerequisite: Rust/Tauri toolchain, PyInstaller, GDAL/PROJ packaging dependencies, Linux build runner.
+- [ ] 11.5 Add Playwright E2E and GitHub Actions; run workflow and inspect artifacts.
+  - Expected: real backend + frontend E2E with deterministic fixtures; reports/traces/logs on failure.
+  - Prerequisite: Playwright browser dependencies and GitHub Actions execution permissions.
+- [ ] 11.6 Run local real-data and native desktop smoke tests; record platform and dataset details.
+  - Expected: measured outputs and known limitations; no synthetic test represented as real-data verification.
+  - Prerequisite: user-provided local raster data and desktop-capable Linux environment.
