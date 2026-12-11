@@ -14,8 +14,10 @@ def test_desktop_sidecar_emits_ephemeral_ready_handshake() -> None:
     env = os.environ.copy()
     env.pop("GEOMINDLITE_API_TOKEN", None)
     env.pop("GEOMINDLITE_WORKSPACE", None)
+    binary = os.environ.get("GEOMINDLITE_SIDECAR_BINARY")
+    command = [binary] if binary else [sys.executable, "-m", "geomindlite.server.sidecar"]
     process = subprocess.Popen(
-        [sys.executable, "-m", "geomindlite.server.sidecar"],
+        command,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,

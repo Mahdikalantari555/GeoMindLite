@@ -18,7 +18,7 @@
   "bundle": {
     "active": true,
     "targets": ["deb", "appimage"],
-    "icon": [],
+    "icon": ["icons/icon.png"],
     "resources": {
       "../dist/sidecar/geomindlite-sidecar": "sidecar"
     }

@@ -1,20 +1,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     env,
     error::Error,
-    fs,
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{mpsc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RuntimeBootstrap {
     mode: String,
@@ -26,11 +25,32 @@ struct SidecarState {
     child: Mutex<Child>,
 }
 
+fn stop_child(child: &mut Child) {
+    #[cfg(unix)]
+    unsafe {
+        let _ = libc::kill(child.id() as i32, libc::SIGTERM);
+    }
+    #[cfg(windows)]
+    {
+        let _ = child.kill();
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) => thread::sleep(Duration::from_millis(50)),
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 impl Drop for SidecarState {
     fn drop(&mut self) {
         if let Ok(child) = self.child.get_mut() {
-            let _ = child.kill();
-            let _ = child.wait();
+            stop_child(child);
         }
     }
 }
@@ -159,8 +179,7 @@ fn main() {
         if let RunEvent::Exit = event {
             if let Some(state) = handle.try_state::<SidecarState>() {
                 if let Ok(mut child) = state.child.lock() {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    stop_child(&mut child);
                 }
             }
         }

@@ -119,5 +119,14 @@ jobs:
           bun run build
       - name: Build PyInstaller sidecar
         run: bash scripts/build-sidecar.sh
+      - name: Smoke-test packaged sidecar
+        env:
+          GEOMINDLITE_SIDECAR_BINARY: dist/sidecar/geomindlite-sidecar/geomindlite-sidecar
+        run: uv run pytest tests/integration/test_sidecar.py
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - name: Check Tauri Rust shell
         run: cargo check --manifest-path src-tauri/Cargo.toml
