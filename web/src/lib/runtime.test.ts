@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiUrl, getRuntimeMode, getSessionToken, setSessionToken } from "./runtime";
+import { apiUrl, getRuntimeMode, getSessionToken, resetSessionToken, setSessionToken } from "./runtime";
 
 afterEach(() => {
-  setSessionToken(null);
+  resetSessionToken();
   vi.unstubAllGlobals();
 });
 

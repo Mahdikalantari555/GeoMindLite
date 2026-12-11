@@ -1,5 +1,7 @@
 /** Typed gateway client — every request targets the gateway origin only. */
 
+import { apiUrl, getSessionToken, setSessionToken } from "./runtime";
+
 export class ApiError extends Error {
   code: string;
   status: number;
@@ -10,8 +12,6 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
-
-import { apiUrl, getSessionToken, setSessionToken } from "./runtime";
 
 function token(): string | null {
   return getSessionToken();
@@ -124,7 +124,8 @@ export const api = {
 
   getJob: (jobId: string) => request<Job>(`/api/v1/jobs/${jobId}`),
   listLayers: () => request<{ layers: Layer[] }>("/api/v1/layers").then(r => r.layers),
-  layerStatistics: (layer_ids: string[]) => request<{job_id:string}>("/api/v1/analysis/statistics",{method:"POST",body:JSON.stringify({layer_ids})}),
+  layerStatistics: (layer_ids: string[], roi_id?: string) => request<{job_id:string}>("/api/v1/analysis/statistics",{method:"POST",body:JSON.stringify({layer_ids,roi_id:roi_id||null})}),
+  layerTimeSeries: (layer_ids: string[], target: {point?:[number,number];roi_id?:string}) => request<{job_id:string}>("/api/v1/analysis/time-series",{method:"POST",body:JSON.stringify({layer_ids,...target})}),
   calculateIndex: (input:{index:"ndvi"|"savi"|"evi";red_layer_id:string;nir_layer_id:string;blue_layer_id?:string;soil_factor?:number}) => request<{job_id:string}>("/api/v1/analysis/index",{method:"POST",body:JSON.stringify(input)}),
   listSkills: () => request<{skills:UserSkill[]}>("/api/v1/skills").then(r=>r.skills),
   draftSkill: (description:string,name?:string) => request<{definition:SkillDefinition;model:string}>("/api/v1/skills/draft",{method:"POST",body:JSON.stringify({description,name:name||null})}),

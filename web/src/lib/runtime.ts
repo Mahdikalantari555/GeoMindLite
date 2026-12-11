@@ -37,3 +37,7 @@ export function apiUrl(path: string): string {
   const base = bootstrap()?.apiBaseUrl?.replace(/\/+$/, "");
   return base ? new URL(path, base).toString() : path;
 }
+
+export function resetSessionToken(): void {
+  sessionTokenOverride = undefined;
+}
