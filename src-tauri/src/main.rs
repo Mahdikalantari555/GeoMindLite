@@ -158,10 +158,10 @@ fn main() {
             );
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("GeoMindLite")
-            .inner_size(1440.0, 900.0)
-            .min_inner_size(960.0, 640.0)
-            .initialization_script(&script)
-            .build()?;
+                .inner_size(1440.0, 900.0)
+                .min_inner_size(960.0, 640.0)
+                .initialization_script(&script)
+                .build()?;
             Ok(())
         })
         .build(tauri::generate_context!())
