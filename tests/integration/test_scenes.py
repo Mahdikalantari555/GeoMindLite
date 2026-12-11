@@ -188,7 +188,7 @@ async def test_tile_serving_and_cache(app, client, tmp_path):
         "scenes"
     ][0]["id"]
 
-    tile = await client.get(f"/api/v1/data/tiles/{scene_row}/4/10/6.png")
+    tile = await client.get(f"/api/v1/data/tiles/{scene_row}/4/8/5.png")
     assert tile.status_code == 200
     assert tile.headers["content-type"] == "image/png"
     assert tile.content[:4] == b"\x89PNG"
