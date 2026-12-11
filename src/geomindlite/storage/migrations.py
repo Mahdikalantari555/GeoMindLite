@@ -289,7 +289,8 @@ MIGRATIONS: tuple[Migration, ...] = (
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             )
             """,
-            "CREATE INDEX IF NOT EXISTS idx_skill_run_skill ON skill_run(skill_id, created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_skill_run_skill "
+            "ON skill_run(skill_id, created_at DESC)",
         ),
     ),
 )

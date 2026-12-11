@@ -344,7 +344,7 @@ def calculate_index(
         )
     if not np.isfinite(soil_factor) or not 0 <= soil_factor <= 1:
         raise GeoLiteError(
-            "invalid_soil_factor", "soil_factor must be finite and between 0 and 1.", http_status=400
+            "invalid_soil_factor",\n            "soil_factor must be finite and between 0 and 1.", http_status=400
         )
     if name == "evi" and not blue_layer_id:
         raise GeoLiteError("missing_blue_band", "EVI requires a blue band.", http_status=400)
@@ -537,7 +537,7 @@ def update_layer_style(workspace: Any, layer_id: str, style: dict[str, Any]) -> 
             ).fetchall()
         })
         if not set(bands).issubset(available):
-            raise GeoLiteError("invalid_style", "One or more RGB bands are unavailable in this scene.", http_status=422)
+            raise GeoLiteError(\n                "invalid_style", "One or more RGB bands are unavailable in this scene.",\n                http_status=422,\n            )
     encoded = json.dumps(style)
     def persist(conn: Any) -> None:
         cursor = conn.execute("UPDATE layer SET style=? WHERE id=?", (encoded, layer_id))
