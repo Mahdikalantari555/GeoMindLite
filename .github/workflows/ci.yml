@@ -137,6 +137,9 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Build Linux desktop packages
         working-directory: src-tauri
+        env:
+          # AppImage-based linuxdeploy must extract instead of requiring FUSE on hosted runners.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
         run: npx --yes @tauri-apps/cli@2 build --ci --bundles deb,appimage
       - name: Inspect Linux packages
         run: |
