@@ -139,7 +139,11 @@ jobs:
         working-directory: src-tauri
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: npx --yes @tauri-apps/cli@2 build --ci --bundles deb,appimage
+          # linuxdeploy's bundled strip cannot handle modern .relr.dyn ELF sections.
+          NO_STRIP: "true"
+          TAURI_DEBUG: "1"
+          RUST_LOG: "debug"
+        run: npx --yes @tauri-apps/cli@2 build --ci --verbose --bundles deb,appimage
       - name: Inspect Debian package
         run: |
           set -euo pipefail
