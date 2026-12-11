@@ -41,3 +41,12 @@ export function apiUrl(path: string): string {
 export function resetSessionToken(): void {
   sessionTokenOverride = undefined;
 }
+
+/** Attach the ephemeral bearer only to API resources fetched by MapLibre. */
+export function mapRequest(url: string): { url: string; headers?: Record<string, string> } {
+  const sessionToken = getSessionToken();
+  if (sessionToken && url.includes("/api/")) {
+    return { url, headers: { Authorization: `Bearer ${sessionToken}` } };
+  }
+  return { url };
+}

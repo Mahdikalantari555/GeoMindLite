@@ -1,7 +1,7 @@
 import maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { api } from "../lib/api";
-import { getSessionToken } from "../lib/runtime";
+import { mapRequest } from "../lib/runtime";
 import { useStore } from "../lib/store";
 
 export interface MapHandle {
@@ -35,15 +35,7 @@ export function MapCanvas(props: {
     if (!containerRef.current || mapRef.current) return;
     const map = new maplibregl.Map({
       container: containerRef.current,
-      transformRequest: (url) => {
-        // MapLibre fetches tiles outside the typed API client. Attach the
-        // launch token only to this gateway's API resources, never externally.
-        const sessionToken = getSessionToken();
-        if (sessionToken && url.includes("/api/")) {
-          return { url, headers: { Authorization: `Bearer ${sessionToken}` } };
-        }
-        return { url };
-      },
+      transformRequest: (url) => mapRequest(url),
       style: {
         version: 8,
         sources: {
