@@ -111,7 +111,8 @@ def _read_window(dataset: Any, window: Any) -> tuple[np.ndarray, np.ndarray]:
         out_shape=(_TILE_SIZE, _TILE_SIZE), masked=True,
     )
     mask = np.ma.getmaskarray(masked)
-    data = np.asarray(masked.filled(np.nan), dtype=np.float32)
+    # Cast before filling: integer raster masks cannot represent NaN.
+    data = np.asarray(masked.astype(np.float32).filled(np.nan), dtype=np.float32)
     return data, mask | ~np.isfinite(data)
 
 
