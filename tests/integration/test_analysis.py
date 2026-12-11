@@ -97,8 +97,8 @@ async def test_roi_statistics_and_time_series(app, client, tmp_path):
     roi_geometry = {
         "type": "Polygon",
         "coordinates": [[
-            [15.0, 45.13], [15.03, 45.13], [15.03, 45.16],
-            [15.0, 45.16], [15.0, 45.13],
+            [15.002, 45.138], [15.012, 45.138], [15.012, 45.146],
+            [15.002, 45.146], [15.002, 45.138],
         ]],
     }
     roi = await client.post(
