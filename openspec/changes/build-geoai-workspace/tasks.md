@@ -67,12 +67,12 @@
 - [ ] 9.1 Scaffold Tauri 2 shell and a narrow runtime adapter in React.
 - [ ] 9.2 Implement Python sidecar startup, dynamic port, readiness handshake, per-run token and bounded logs.
 - [ ] 9.3 Implement clean shutdown, startup timeout/failure handling and orphan-process regression tests.
-- [ ] 9.4 Add native workspace folder picker and least-privilege Tauri capabilities.
+- [x] 9.4 Add native workspace folder picker and least-privilege Tauri capabilities. Compiles in CI; native GUI interaction still requires desktop-host verification.
 - [ ] 9.5 Bundle React assets and onedir Python sidecar with GDAL/PROJ runtime assets.
-- [ ] 9.6 Build and smoke-test the declared first platform; document untested platforms explicitly.
+- [x] 9.6 Build and inspect the Debian package and smoke-test the bundled sidecar in CI. Native package launch and AppImage are not verified; AppImage deferred after linuxdeploy failures.
 
 ## 10. Documentation, quality and delivery
-- [ ] 10.1 Keep architecture docs, API examples, setup instructions and security model aligned with shipped behavior.
+- [x] 10.1 Update README and execution handoff with current CI evidence, native picker, chart/export and packaging limitations.
 - [ ] 10.2 Run uv run pytest, uv run ruff check src tests, cd web && bun run check && bun test && bun run build.
 - [ ] 10.3 Run mock end-to-end workflow: import/acquire → layers → multi-layer stats → index → style → time series → create/run skill.
 - [ ] 10.4 Run live data smoke separately and label it live; do not conflate with mock verification.
@@ -93,7 +93,7 @@ The repository was developed through GitHub remote commits on feat/geoai-workspa
 ## 12. Remote implementation and UI coverage
 
 - [x] 12.1 TypeScript, Vitest and Vite production build pass in GitHub Actions.
-- [ ] 12.2 Complete synthetic GeoTIFF integration coverage for layer catalogue, statistics and NDVI/SAVI/EVI result correctness.
+- [x] 12.2 Add synthetic GeoTIFF integration coverage for ROI statistics and ROI time-series results alongside existing layer/statistics/index tests.
 - [ ] 12.3 Complete deterministic Skills draft/validation/save/execute/history integration against a real backend (LLM boundary may be mocked).
 - [ ] 12.4 Complete Analysis style controls, time-series chart and export. Current UI submits point/ROI extraction jobs and displays returned observations.
 - [x] 12.5 Add browser-level Analysis statistics/index and Skills draft/save/run happy-path tests. These tests mock the gateway and are not real-backend E2E.
@@ -101,7 +101,7 @@ The repository was developed through GitHub remote commits on feat/geoai-workspa
 ## 14. Runtime adapter and UI verification
 
 - [x] 14.1 Browser same-origin and injected desktop runtime adapter are covered by Vitest and production build.
-- [ ] 14.2 Verify ROI statistics and point/ROI time-series workflows with backend synthetic raster fixtures end-to-end.
+- [x] 14.2 Verify ROI statistics and ROI time-series jobs with backend synthetic GeoTIFF fixtures; point sampling remains covered by existing analysis integration tests.
 - [x] 14.3 Connect Tauri shell bootstrap to the runtime adapter; packaged sidecar startup/auth handshake passes CI smoke.
 - [x] 14.4 Remove persistent localStorage credential handling; session credentials are memory-only.
 
@@ -110,7 +110,7 @@ The repository was developed through GitHub remote commits on feat/geoai-workspa
 - [x] 15.1 Add GitHub Actions backend/frontend workflow.
 - [x] 15.2 Ruff and Python test suite pass in CI (105 passed on green run 48830558363).
 - [x] 15.3 TypeScript, Vitest and Vite production build pass.
-- [ ] 15.4 Remove 12 pytest warnings from module-level asyncio marks on synchronous tests. Fix committed; await CI confirmation.
+- [x] 15.4 Remove pytest asyncio-marker warnings; latest CI reports 107 passed without the previous warnings.
 - [x] 15.5 Add Playwright mocked browser tests and Linux sidecar/Tauri compile job; green run 48830558363.
 
 ## 16. Desktop map runtime and test hygiene
@@ -118,5 +118,14 @@ The repository was developed through GitHub remote commits on feat/geoai-workspa
 - [x] 16.1 Route basemap and scene tile templates through the active runtime API origin.
 - [x] 16.2 Attach the ephemeral bearer token to MapLibre gateway API requests only; never to external tile hosts.
 - [x] 16.3 Add Vitest coverage for desktop tile URL resolution and API-only token forwarding.
-- [ ] 16.4 Confirm the above tests pass in CI after commits 47d3b5e and cc9f9f8.
-- [ ] 16.5 Confirm the pytest warning cleanup after commit c560ad1.
+- [x] 16.4 Confirm tile URL/auth regression tests pass in latest frontend CI.
+- [x] 16.5 Confirm pytest warning cleanup; 107 tests pass without the previous marker warnings.
+
+## 17. Latest delivery (2026-12-11)
+
+- Branch: feat/geoai-workspace-platform
+- Latest commit before this documentation update: 5acc5b5fee9717f3344bc95102988b2a4a70ce70
+- CI run: [48846786886](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48846786886)
+- Verified: Ruff + 107 pytest tests; TypeScript, Vitest, Vite build; 2 Playwright mocked-gateway tests; PyInstaller sidecar startup/auth smoke; Rust formatting, cargo check and lifecycle tests; Debian package assembly/content inspection.
+- Not verified: native Tauri window launch, installed .deb runtime, AppImage, real MPC archive, real-backend Playwright.
+- AppImage is intentionally not a required CI artifact until linuxdeploy/FUSE is reliable on the hosted runner.

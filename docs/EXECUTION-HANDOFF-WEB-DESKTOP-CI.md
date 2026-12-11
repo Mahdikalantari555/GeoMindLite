@@ -2,32 +2,43 @@
 
 Date: 2026-12-11  
 Branch: feat/geoai-workspace-platform  
-Latest source commit at handoff preparation: c560ad1bf0f42ef5ae21a13922865fc1367bc399
+Latest source commit at handoff preparation: 5acc5b5fee9717f3344bc95102988b2a4a70ce70
 
 ## Verified implementation
 
-- Analysis React view: layer selection, multi-layer statistics, optional ROI, NDVI/SAVI/EVI, point/ROI time-series job submission and result rendering.
+- Analysis React view: layer selection, multi-layer statistics, optional ROI, NDVI/SAVI/EVI, point/ROI time-series jobs, per-band chart and CSV export.
 - Skills React view: draft, JSON review/edit, save, run and history.
 - Shared runtime adapter: browser same-origin mode; Tauri bootstrap supplies API base URL and ephemeral session token. Credentials are memory-only.
-- Tauri 2 Rust shell starts a Python sidecar, waits for a JSON readiness handshake and injects the runtime bootstrap into the WebView.
+- Tauri 2 Rust shell starts a Python sidecar, waits for a JSON readiness handshake and injects the runtime bootstrap into the WebView. Native workspace folder selection is implemented via the dialog plugin and a narrow Rust command.
 - Sidecar binds to loopback on an OS-assigned port, generates a per-launch token and emits readiness only after Uvicorn starts.
-- PyInstaller onedir build and Linux Tauri compile are part of CI.
+- PyInstaller onedir build, sidecar startup/auth smoke, Rust lifecycle tests and Debian package assembly are part of CI.
 - Playwright covers Analysis statistics/index and Skills draft/save/run using a mocked gateway.
 
 ## CI evidence
 
-Green run [48830558363](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48830558363), commit 7ce47e5e6e6503b3ab8e8d554fcccb59012f231b:
+Latest run [48846786886](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48846786886), commit 5acc5b5fee9717f3344bc95102988b2a4a70ce70:
 
 | Job | Result |
 |---|---|
-| Python Ruff + pytest | PASS — 105 passed, 12 pytest marker warnings |
+| Python Ruff + pytest | PASS — 107 passed, no pytest marker warnings |
 | TypeScript + Vitest + Vite build | PASS |
-| Playwright | PASS — mocked-gateway UI workflows |
+| Playwright | PASS — 2 mocked-gateway UI workflows, including chart/CSV export |
 | PyInstaller sidecar build + startup/auth smoke | PASS |
-| Rust fmt + cargo check + release executable build | PASS |
+| Rust fmt + cargo check + lifecycle tests | PASS |
+| Debian package assembly + content inspection | PASS |
 
-This run does not prove a native Tauri window was launched, a .deb/AppImage was assembled and installed, real MPC data was accessed, or Playwright exercised the real FastAPI backend.
+This run does not prove a native Tauri window was launched or an installed .deb was run on a desktop session. AppImage bundling is deferred: linuxdeploy failed on the hosted runner despite an extract-and-run attempt. Real MPC data and real-backend Playwright are also not verified.
 
+## Changes since the initial handoff
+
+- MapLibre tile URLs now use the active desktop API origin; bearer auth is scoped to gateway API URLs.
+- Vitest covers tile URL resolution and API-only token forwarding.
+- Synchronous pytest marker warnings removed; suite now reports 107 passed.
+- Native Tauri workspace folder picker added with dialog capability and runtime bridge.
+- Time-series chart and CSV export added; mocked Playwright coverage extended.
+- Synthetic ROI statistics/time-series and real-backend saved-Skill execution/history tests added.
+- Debian package build and inspection added to CI. AppImage remains deferred after linuxdeploy failure.
+- Tauri frontend build path now resolves from repo-root or src-tauri CLI working directories.
 ## Changes after the green run
 
 - 47d3b5e — map tile URLs now resolve against the active desktop API base URL; MapLibre attaches the ephemeral bearer only to gateway API requests.
@@ -38,16 +49,16 @@ CI runs for these later commits were queued/in progress when this handoff was wr
 
 ## Remaining implementation
 
-1. **Desktop security/lifecycle:** add native folder picker with least-privilege capabilities; detect sidecar exit after startup; verify Rust-owned child shutdown and no-orphan behavior; bound/rotate logs.
-2. **Packaging:** validate bundled GDAL/PROJ data and shared libraries; run tauri build to produce the Linux package/AppImage; launch it on a desktop-capable runner.
+1. **Desktop runtime validation:** run the Debian package on a desktop-capable Linux host; exercise native folder selection; verify packaged GDAL/PROJ runtime assets.
+2. **Packaging:** revisit AppImage/linuxdeploy on a runner with verified FUSE support; the Debian package builds in CI but has not been installed/launched here.
 3. **Web production mode:** implement and verify a secure local-browser launch/bootstrap flow; current same-origin adapter alone is not a production authentication/bootstrap implementation.
-4. **Real integration tests:** start FastAPI with deterministic GeoTIFF fixtures in Playwright and exercise Analysis/Skills against real backend routes. Mock only the LLM boundary.
-5. **Analysis UX:** finish style editor, time-series visualization and export.
+4. **Real integration tests:** replace the gateway mock in Playwright with a deterministic FastAPI/GeoTIFF test server. Backend ROI analysis and saved-Skill execution are already covered by pytest integration tests.
+5. **Analysis UX:** finish the symbology/style editor; time-series chart and CSV export are implemented.
 6. **Data validation:** run a separately recorded local-data/MPC smoke test when the workspace/data are available.
 
 ## Important implementation detail
 
-MapLibre tile fetches bypass the typed API client. The shared runtime's map request adapter now ensures desktop tile URLs use the sidecar origin and attaches the in-memory bearer only when the URL is a GeoMindLite API resource. This behavior has unit tests; the newest CI run must confirm them.
+MapLibre tile fetches bypass the typed API client. The shared runtime's map request adapter now ensures desktop tile URLs use the sidecar origin and attaches the in-memory bearer only when the URL is a GeoMindLite API resource. This behavior has unit tests and passes in the latest CI run.
 
 ## Continuation
 

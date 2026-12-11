@@ -12,11 +12,11 @@ Under construction — spec-driven development in the open. See openspec/ for au
 
 ## Current status
 
-- **Analysis UI:** layer selection, multi-layer statistics, optional ROI statistics, NDVI/SAVI/EVI jobs, point/ROI time-series submission and structured result display.
+- **Analysis UI:** layer selection, multi-layer statistics, optional ROI statistics, NDVI/SAVI/EVI jobs, point/ROI time-series extraction, per-band chart and CSV export.
 - **Skills UI:** draft from natural language, inspect/edit the constrained JSON definition, save, execute and view run history.
 - **Shared runtime:** same-origin browser API mode plus Tauri-injected desktop API base URL and per-launch bearer token. Tokens remain in memory. MapLibre tile requests use the same runtime origin and attach the token only to gateway API URLs.
-- **Desktop foundation:** Tauri 2 Rust shell, dynamic-port Python sidecar, JSON readiness handshake, per-launch token, PyInstaller onedir build and Linux CI compile/smoke coverage.
-- **CI:** backend, frontend, mocked Playwright workflows and Linux desktop/sidecar jobs passed on the recorded green run below. Newer runtime and test-cleanup commits are awaiting their own CI result.
+- **Desktop foundation:** Tauri 2 Rust shell, native workspace folder picker, dynamic-port Python sidecar, JSON readiness handshake, per-launch token and PyInstaller onedir build.
+- **CI:** backend, frontend, mocked Playwright, sidecar smoke, Rust checks and Debian package assembly run in GitHub Actions. Playwright remains gateway-mocked; native GUI launch and live MPC are not claimed.
 
 | Capability | State |
 |---|---|
@@ -30,25 +30,24 @@ Under construction — spec-driven development in the open. See openspec/ for au
 
 ## Verified CI evidence
 
-Green run [48830558363](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48830558363) on commit 7ce47e5.
+Latest run [48846786886](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48846786886) on commit 5acc5b5.
 
-- Python: Ruff passed; **105 tests passed**, with 12 pytest marker warnings.
+- Python: Ruff passed; **107 tests passed**.
 - Frontend: TypeScript, Vitest and Vite production build passed.
-- Playwright: Analysis and Skills mocked-gateway browser flows passed.
-- Desktop: PyInstaller sidecar built and passed startup/auth smoke; Rust formatting, cargo check and release executable build passed.
-
-Later commits fix desktop map tile routing/authentication and remove the 12 synchronous-test asyncio-marker warnings. Their CI runs are pending; see the execution handoff for the latest SHA and status.
+- Playwright: **2 mocked-gateway browser tests passed** (Analysis and Skills workflows).
+- Desktop: PyInstaller sidecar build and startup/auth smoke passed; Rust formatting, cargo check and lifecycle tests passed.
+- Debian installer: package assembly is enabled in CI and its contents are inspected for the app and bundled sidecar.
+- Native Tauri window/folder-dialog interaction, installed-package launch, real MPC data and full real-backend Playwright are not verified here.
+- AppImage is deferred because linuxdeploy execution remained unreliable on the hosted runner.
 
 ## Remaining work
 
-- Add native workspace folder selection and least-privilege Tauri capabilities.
-- Verify sidecar crash detection, shutdown/orphan behavior from the Rust host, and packaged GDAL/PROJ runtime assets.
-- Produce and launch a real Linux installer/AppImage; test the native WebView.
-- Add deterministic real-backend Playwright coverage for Analysis and Skills.
-- Finish Analysis style editing, time-series visualization and export.
+- Launch and interact with the Debian package on a desktop-capable Linux host; verify native folder dialog and packaged GDAL/PROJ runtime assets.
+- Revisit AppImage packaging on a runner with a verified linuxdeploy/FUSE setup.
+- Complete secure local-browser production bootstrap and authentication lifecycle.
+- Finish Analysis symbology/style editor; chart and CSV export are implemented.
+- Add Playwright coverage against the real FastAPI backend (mock only the LLM boundary).
 - Run a separately labelled smoke test against user-provided local data / MPC archive.
-- Complete security review of production local-browser bootstrap and launch lifecycle.
-
 ## Development
 
 See AGENTS.md for canonical uv/Bun commands and the OpenSpec workflow.
