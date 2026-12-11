@@ -188,7 +188,7 @@ async def test_tile_serving_and_cache(app, client, tmp_path):
         "scenes"
     ][0]["id"]
 
-    tile = await client.get(f"/api/v1/data/tiles/{scene_row}/4/8/5.png")
+    tile = await client.get(f"/api/v1/data/tiles/{scene_row}/4/10/6.png")
     assert tile.status_code == 200
     assert tile.headers["content-type"] == "image/png"
     assert tile.content[:4] == b"\x89PNG"
@@ -236,7 +236,7 @@ async def test_basemap_failure_envelope(monkeypatch):
     app = create_app()
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
-        client = httpx.AsyncClient(transport=transport, base_url="http://t")
+        client = httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1")
         resp = await client.get("/api/v1/basemap/4/8/5.png")
         assert resp.status_code == 502
         assert resp.json()["error"]["code"] == "basemap_unavailable"
