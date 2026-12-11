@@ -97,8 +97,8 @@ export const api = {
       (r) => r.sensors,
     ),
   sceneTileUrl: (sceneRowId: string, bands = "red,green,blue") =>
-    `/api/v1/data/tiles/${sceneRowId}/{z}/{x}/{y}.png?bands=${bands}`,
-  basemapTileUrl: () => "/api/v1/basemap/{z}/{x}/{y}.png",
+    apiUrl(`/api/v1/data/tiles/${encodeURIComponent(sceneRowId)}/{z}/{x}/{y}.png?bands=${encodeURIComponent(bands)}`),
+  basemapTileUrl: () => apiUrl("/api/v1/basemap/{z}/{x}/{y}.png"),
 
   ingest: (path: string) =>
     request<{ job_id: string }>("/api/v1/ingest", {

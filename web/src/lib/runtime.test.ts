@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiUrl, getRuntimeMode, getSessionToken, resetSessionToken, setSessionToken } from "./runtime";
+import { api } from "./api";
 
 afterEach(() => {
   resetSessionToken();
@@ -24,6 +25,20 @@ describe("runtime adapter", () => {
     expect(getRuntimeMode()).toBe("desktop");
     expect(apiUrl("/api/v1/workspace")).toBe("http://127.0.0.1:49123/api/v1/workspace");
     expect(getSessionToken()).toBe("launch-token");
+  });
+
+  it("routes MapLibre tile templates through the active runtime API origin", () => {
+    vi.stubGlobal("window", {
+      __GEOMINDLITE_RUNTIME__: {
+        mode: "desktop",
+        apiBaseUrl: "http://127.0.0.1:49123",
+        sessionToken: "launch-token",
+      },
+    });
+    expect(api.basemapTileUrl()).toBe("http://127.0.0.1:49123/api/v1/basemap/{z}/{x}/{y}.png");
+    expect(api.sceneTileUrl("scene / 1", "red,green,blue")).toBe(
+      "http://127.0.0.1:49123/api/v1/data/tiles/scene%20%2F%201/{z}/{x}/{y}.png?bands=red%2Cgreen%2Cblue",
+    );
   });
 
   it("allows an in-memory token override without browser storage", () => {
