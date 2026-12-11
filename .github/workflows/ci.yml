@@ -100,7 +100,7 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           sudo apt-get update -y -o Acquire::Retries=3 -o Acquire::http::Timeout=30
-          sudo apt-get install -y --no-install-recommends build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev patchelf libwebkit2gtk-4.1-dev
+          sudo apt-get install -y --no-install-recommends build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev patchelf libwebkit2gtk-4.1-dev libfuse2t64 squashfs-tools
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
@@ -135,18 +135,36 @@ jobs:
         run: cargo check --manifest-path src-tauri/Cargo.toml
       - name: Rust lifecycle tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
-      - name: Build Debian desktop package
+      - name: Build Linux desktop packages (DEB + AppImage)
         working-directory: src-tauri
-        run: npx --yes @tauri-apps/cli@2 build --ci --bundles deb
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npx --yes @tauri-apps/cli@2 build --ci --bundles deb,appimage
       - name: Inspect Debian package
         run: |
           set -euo pipefail
           deb=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name "*.deb" -print -quit)
           test -n "$deb" && test -s "$deb"
           dpkg-deb --contents "$deb" | grep -E "geomindlite-sidecar|GeoMindLite"
+      - name: Inspect Fedora AppImage payload
+        run: |
+          set -euo pipefail
+          appimage=$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name "*.AppImage" -print -quit)
+          test -n "$appimage" && test -s "$appimage"
+          file "$appimage" | grep -qi 'AppImage'
+          offset=$(grep -aob -m1 'hsqs' "$appimage" | cut -d: -f1)
+          test -n "$offset"
+          unsquashfs -s -o "$offset" "$appimage"
+          unsquashfs -ll -o "$offset" "$appimage" | grep -E 'geomindlite-sidecar|GeoMindLite'
       - name: Upload Debian package
         uses: actions/upload-artifact@v4
         with:
           name: geomindlite-linux-deb
           path: src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+      - name: Upload Fedora AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: geomindlite-linux-appimage
+          path: src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: error

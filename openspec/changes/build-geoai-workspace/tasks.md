@@ -69,7 +69,8 @@
 - [ ] 9.3 Implement clean shutdown, startup timeout/failure handling and orphan-process regression tests.
 - [x] 9.4 Add native workspace folder picker and least-privilege Tauri capabilities. Compiles in CI; native GUI interaction still requires desktop-host verification.
 - [ ] 9.5 Bundle React assets and onedir Python sidecar with GDAL/PROJ runtime assets.
-- [x] 9.6 Verify Debian-only package assembly and content inspection in CI run 48848184976; the .deb artifact was uploaded. Installed-package desktop smoke remains pending. AppImage deferred after linuxdeploy failures.
+- [x] 9.6 Verify Debian package assembly and content inspection in CI run 48853122248; the .deb artifact was uploaded. Installed-package desktop smoke remains pending.
+- [ ] 9.7 Verify Fedora AppImage build, embedded payload inspection and artifact upload; then test first launch on Fedora.
 
 ## 10. Documentation, quality and delivery
 - [x] 10.1 Update README and execution handoff with current CI evidence, native picker, chart/export and packaging limitations.
@@ -136,5 +137,13 @@ The repository was developed through GitHub remote commits on feat/geoai-workspa
 - [x] 18.1 Confirm all four CI jobs pass on branch head `be8e85a0355f04519b7652c509ad8624d6030808` (run [48848184976](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48848184976)).
 - [x] 18.2 Confirm Debian package content inspection and artifact upload (`geomindlite-linux-deb`).
 - [ ] 18.3 Install and launch the Debian package on a desktop Linux host; exercise native folder selection.
-- [ ] 18.4 AppImage build and runtime verification; currently deferred after linuxdeploy failures.
+- [ ] 18.4 Verify AppImage build and embedded payload inspection in latest CI; install and launch the artifact on Fedora.
 - [ ] 18.5 Run real MPC archive smoke and real-backend browser E2E.
+
+
+## 19. Fedora AppImage packaging update (2026-12-11)
+
+- [x] 19.1 Configure CI to build DEB and AppImage in one Tauri invocation.
+- [x] 19.2 Install libfuse2t64 and squashfs-tools; enable APPIMAGE_EXTRACT_AND_RUN for linuxdeploy.
+- [ ] 19.3 Verify AppImage artifact generation, embedded application/sidecar payload and upload as geomindlite-linux-appimage.
+- [ ] 19.4 Download and launch on Fedora; verify WebKitGTK, native workspace picker, backend lifecycle and real-data use.

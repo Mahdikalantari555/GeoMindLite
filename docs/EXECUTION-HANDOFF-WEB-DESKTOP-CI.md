@@ -73,3 +73,10 @@ git submodule status
 ~~~
 
 Then inspect the latest Actions run before further edits. Never infer a clean local working tree from remote GitHub state.
+
+## Fedora AppImage packaging update (2026-12-11)
+
+- CI now builds both deb and appimage bundles in one Tauri invocation.
+- Ubuntu 24.04 installs libfuse2t64 and squashfs-tools; APPIMAGE_EXTRACT_AND_RUN=1 avoids requiring linuxdeploy FUSE mounting.
+- CI inspects the AppImage and embedded SquashFS payload for the application and sidecar, then uploads geomindlite-linux-appimage.
+- This is pending CI verification. Fedora launch, WebKitGTK compatibility, native dialogs and real-data use still require a Fedora host.

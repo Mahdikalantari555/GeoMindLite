@@ -16,7 +16,7 @@ Under construction — spec-driven development in the open. See openspec/ for au
 - **Skills UI:** draft from natural language, inspect/edit the constrained JSON definition, save, execute and view run history.
 - **Shared runtime:** same-origin browser API mode plus Tauri-injected desktop API base URL and per-launch bearer token. Tokens remain in memory. MapLibre tile requests use the same runtime origin and attach the token only to gateway API URLs.
 - **Desktop foundation:** Tauri 2 Rust shell, native workspace folder picker, dynamic-port Python sidecar, JSON readiness handshake, per-launch token and PyInstaller onedir build.
-- **CI:** backend, frontend, mocked Playwright, sidecar smoke, Rust checks and Debian package assembly run in GitHub Actions. Playwright remains gateway-mocked; native GUI launch and live MPC are not claimed.
+- **CI:** backend, frontend, mocked Playwright, sidecar smoke, Rust checks and Debian and Fedora-compatible AppImage package assembly run in GitHub Actions. Playwright remains gateway-mocked; native GUI launch and live MPC are not claimed.
 
 | Capability | State |
 |---|---|
@@ -39,13 +39,13 @@ Verified run [48845106366](https://github.com/Mahdikalantari555/GeoMindLite/acti
 - The Debian package build produced its .deb before the combined AppImage step failed; package inspection/upload were skipped in that run.
 - A Debian-only package build and inspection workflow has now been pushed; its CI run is pending.
 - Native Tauri window/folder-dialog interaction, installed-package launch, real MPC data and full real-backend Playwright are not verified here.
-- AppImage is deferred because linuxdeploy execution remains unreliable on the hosted runner.
+- AppImage packaging is enabled with linuxdeploy extract-and-run mode; verify the latest CI artifact before installation.
 
 ## Remaining work
 
 - Verify the Debian-only package build and inspect its contents in the latest CI run.
 - Launch and interact with the Debian package on a desktop-capable Linux host; verify native folder dialog and packaged GDAL/PROJ runtime assets.
-- Revisit AppImage packaging on a runner with a verified linuxdeploy/FUSE setup.
+- Verify the Fedora AppImage artifact on Fedora, including first launch and WebKitGTK runtime dependencies.
 - Complete secure local-browser production bootstrap and authentication lifecycle.
 - Finish Analysis symbology/style editor; chart and CSV export are implemented.
 - Add Playwright coverage against the real FastAPI backend (mock only the LLM boundary).
