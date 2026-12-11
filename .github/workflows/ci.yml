@@ -101,6 +101,8 @@ jobs:
         run: |
           sudo apt-get update -y -o Acquire::Retries=3 -o Acquire::http::Timeout=30
           sudo apt-get install -y --no-install-recommends build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev patchelf libwebkit2gtk-4.1-dev
+          # linuxdeploy and its AppImage plugin need the FUSE 2 compatibility library.
+          sudo apt-get install -y --no-install-recommends libfuse2t64 || sudo apt-get install -y --no-install-recommends libfuse2
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
