@@ -123,3 +123,14 @@ The React integration was added in commit `bcbdce6777f5ff15158274f4237d313fc000e
 - The views use the existing asynchronous job API and surface backend errors.
 
 This is source implementation only. TypeScript, Vitest, Vite build, backend tests and browser interaction have **not** been executed in this environment. The feature tasks remain unchecked until CI/local execution confirms them. The current Analysis view intentionally exposes the layer catalogue, multi-layer statistics and NDVI/SAVI/EVI generation; ROI/time-series UI, richer result visualizations and style editing remain follow-up work.
+
+
+## Follow-up: runtime adapter and Analysis UI (2026-12-11)
+
+Commit `4b8fe2e` added a shared runtime adapter:
+- Browser mode defaults to same-origin API requests.
+- Desktop mode can receive an injected API base URL and per-launch session token through `window.__GEOMINDLITE_RUNTIME__`.
+- API credentials are held in memory only; the previous localStorage persistence was removed.
+- Analysis UI now supports ROI statistics, NDVI/SAVI/EVI generation and point/ROI time-series job submission.
+
+Commit `e16aeb6` completed the runtime token override reset and API contracts. The runtime adapter is not yet wired to a Tauri process; no desktop sidecar exists yet. The CI workflow must invoke the package script as `bun run test` (not Bun's built-in `bun test`) so Vitest-specific global stubs are available.

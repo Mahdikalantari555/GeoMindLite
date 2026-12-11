@@ -111,3 +111,11 @@ The GitHub branch and starting commit were inspected remotely. The current execu
 - [ ] 12.3 Exercise Skills draft → inspect/edit → server validation/save → execute → history with a configured test LLM or deterministic draft fixture.
 - [ ] 12.4 Complete remaining Analysis UX: ROI selection, time-series extraction/chart/export, layer style controls and structured result rendering.
 - [ ] 12.5 Run browser-level tests for Analysis and Skills empty/loading/error/success states.
+
+
+## 14. Runtime adapter and UI verification (2026-12-11)
+
+- [ ] 14.1 Verify the browser and injected desktop runtime adapter with Vitest and production build.
+- [ ] 14.2 Verify ROI statistics and point/ROI time-series workflows with backend synthetic raster fixtures.
+- [ ] 14.3 Connect the Tauri shell to the injected bootstrap contract and verify ephemeral token lifecycle.
+- [ ] 14.4 Remove any remaining localStorage-based credential handling from all frontend paths.

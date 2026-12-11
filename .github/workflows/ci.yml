@@ -53,6 +53,6 @@ jobs:
       - name: TypeScript
         run: bun run check
       - name: Vitest
-        run: bun test
+        run: bun run test
       - name: Production build
         run: bun run build
