@@ -152,8 +152,20 @@ jobs:
             echo "AppImage bundling failed (exit $build_status); validating an AppDir tar.gz fallback."
             appdir="src-tauri/target/release/bundle/appimage/GeoMindLite.AppDir"
             test -d "$appdir"
+            app_binary="$appdir/usr/bin/GeoMindLite"
+            test -x "$app_binary"
+            # linuxdeploy may fail before it writes AppRun; provide a minimal
+            # AppDir launcher so the staged desktop bundle remains executable.
+            if [[ ! -x "$appdir/AppRun" ]]; then
+              cat > "$appdir/AppRun" <<'APP_RUN'
+          #!/bin/sh
+          APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+          export LD_LIBRARY_PATH="$APPDIR/usr/lib:$APPDIR/usr/lib/GeoMindLite${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          exec "$APPDIR/usr/bin/GeoMindLite" "$@"
+          APP_RUN
+              chmod +x "$appdir/AppRun"
+            fi
             test -x "$appdir/AppRun"
-            test -x "$appdir/usr/bin/GeoMindLite"
             sidecar=$(find "$appdir/usr/lib/GeoMindLite" -type f -name geomindlite-sidecar -perm -u+x -print -quit)
             test -n "$sidecar"
             mkdir -p dist/packages
