@@ -11,12 +11,9 @@ from geomindlite.ingest.pipeline import ingest_file
 from geomindlite.ingest.store import get_asset, soft_delete_asset
 from geomindlite.workspace import create_workspace
 
-
-
 @pytest.fixture
 def workspace(tmp_path):
     return create_workspace(tmp_path / "ws")
-
 
 @pytest.fixture
 def sample_md(tmp_path):

@@ -35,7 +35,9 @@ export function setSessionToken(token: string | null): void {
 
 export function apiUrl(path: string): string {
   const base = bootstrap()?.apiBaseUrl?.replace(/\/+$/, "");
-  return base ? new URL(path, base).toString() : path;
+  return base
+    ? new URL(path, base).toString().replace(/%7B(z|x|y)%7D/gi, "{$1}")
+    : path;
 }
 
 export function resetSessionToken(): void {

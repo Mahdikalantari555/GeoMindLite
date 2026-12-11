@@ -10,7 +10,6 @@ import pytest
 from geomindlite.scenes.adapter import SENSORS, FakeAdapter, build_adapter
 from geomindlite.scenes.service import bundle_digest
 
-
 ROI_GEOMETRY = {
     "type": "Polygon",
     "coordinates": [

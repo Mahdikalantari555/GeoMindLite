@@ -11,8 +11,6 @@ from geomindlite.retrieval import hybrid_search
 from geomindlite.retrieval.fusion import rrf_fuse
 from geomindlite.workspace import create_workspace
 
-
-
 @pytest.fixture
 def corpus(tmp_path):
     workspace = create_workspace(tmp_path / "ws")
