@@ -94,7 +94,7 @@ export function SettingsView() {
                 onChange={setWorkspacePath}
                 placeholder="absolute path for the workspace…"
               />
-              {desktop && <Button variant="secondary" onClick={() => void browseWorkspace()}>Browse</Button>}
+              {desktop && <Button variant="ghost" onClick={() => void browseWorkspace()}>Browse</Button>}
             </div>
             <Button disabled={workspaceBusy || !workspacePath.trim()} onClick={() => void createWorkspace()}>
               {workspaceBusy ? "Creating…" : "Create workspace"}
