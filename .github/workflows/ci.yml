@@ -86,3 +86,38 @@ jobs:
             web/playwright-report
             web/test-results
           if-no-files-found: ignore
+
+  desktop:
+    name: Desktop sidecar and Tauri compile
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install Tauri Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev patchelf libwebkit2gtk-4.1-dev
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            uv.lock
+            pyproject.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: uv sync --group dev
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1"
+      - name: Build React assets
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Build PyInstaller sidecar
+        run: bash scripts/build-sidecar.sh
+      - name: Check Tauri Rust shell
+        run: cargo check --manifest-path src-tauri/Cargo.toml

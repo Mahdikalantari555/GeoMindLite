@@ -12,7 +12,6 @@ import json
 import os
 import secrets
 import socket
-from typing import Any
 
 import uvicorn
 
