@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from geomindlite.scenes.adapter import FakeAdapter
+
+pytestmark = pytest.mark.asyncio
+
+ROI = {
+    "type": "Polygon",
+    "coordinates": [[[48, 30], [48.05, 30], [48.05, 30.05], [48, 30.05], [48, 30]]],
+}
+
+
+async def wait_job(client, job_id):
+    for _ in range(300):
+        response = await client.get(f"/api/v1/jobs/{job_id}")
+        assert response.status_code == 200
+        job = response.json()
+        if job["status"] in {"succeeded", "failed", "cancelled"}:
+            return job
+        await asyncio.sleep(0.02)
+    raise AssertionError("background job did not finish")
+
+
+async def seed_scene(app, client, tmp_path):
+    await client.post("/api/v1/workspace", json={"path": str(tmp_path / "workspace")})
+    roi = await client.post("/api/v1/rois", json={"name": "Field", "geometry": ROI})
+    assert roi.status_code == 200
+    app.state.core.fake_scenes_adapter = FakeAdapter("landsat", scenes=1)
+    response = await client.post("/api/v1/data/download", json={
+        "roi_id": roi.json()["id"], "sensor": "landsat",
+        "date_from": "2024-06-01", "date_to": "2024-06-30",
+        "scene_id": "landsat-fake-000",
+    })
+    assert response.status_code == 202
+    job = await wait_job(client, response.json()["job_id"])
+    assert job["status"] == "succeeded", job
+    return roi.json()["id"]
+
+
+async def test_layer_catalogue_statistics_and_index(app, client, tmp_path):
+    await seed_scene(app, client, tmp_path)
+    layers = (await client.get("/api/v1/layers")).json()["layers"]
+    assert {layer["band"] for layer in layers} == {"red", "green", "blue", "nir"}
+    selected = [next(x["id"] for x in layers if x["band"] == band) for band in ("red", "nir")]
+    queued = await client.post("/api/v1/analysis/statistics", json={"layer_ids": selected})
+    job = await wait_job(client, queued.json()["job_id"])
+    assert job["status"] == "succeeded", job
+    assert len(job["result"]["results"]) == 2
+    assert all(x["count"] == 256 * 256 for x in job["result"]["results"])
+
+    red, nir = selected
+    queued = await client.post("/api/v1/analysis/index", json={
+        "index": "ndvi", "red_layer_id": red, "nir_layer_id": nir,
+    })
+    job = await wait_job(client, queued.json()["job_id"])
+    assert job["status"] == "succeeded", job
+    assert job["result"]["band"] == "ndvi"
+    assert job["result"]["metadata"]["inputs"] == selected
+
+
+async def test_time_series_rgb_style_and_tile(app, client, tmp_path):
+    await seed_scene(app, client, tmp_path)
+    layers = (await client.get("/api/v1/layers")).json()["layers"]
+    selected = [x["id"] for x in layers if x["band"] in {"red", "nir"}]
+    queued = await client.post("/api/v1/analysis/time-series", json={
+        "layer_ids": selected, "point": [15.005, 45.14],
+    })
+    job = await wait_job(client, queued.json()["job_id"])
+    assert job["status"] == "succeeded", job
+    assert all(x["value"] is not None for x in job["result"]["observations"])
+
+    red = next(x for x in layers if x["band"] == "red")
+    style = await client.patch(f"/api/v1/layers/{red['id']}/style", json={
+        "style": {"renderer": "rgb", "rgb_bands": ["red", "green", "blue"], "opacity": 0.8},
+    })
+    assert style.status_code == 200
+    tile = await client.get(f"/api/v1/data/layers/{red['id']}/tiles/4/8/5.png")
+    assert tile.status_code == 200
+    assert tile.content.startswith(b"\x89PNG")
+
+
+async def test_time_series_rejects_two_targets(app, client, tmp_path):
+    await seed_scene(app, client, tmp_path)
+    layer = (await client.get("/api/v1/layers")).json()["layers"][0]
+    response = await client.post("/api/v1/analysis/time-series", json={
+        "layer_ids": [layer["id"]], "point": [15, 45], "roi_id": "missing",
+    })
+    assert response.status_code == 422
