@@ -1,0 +1,233 @@
+/** Typed gateway client — every request targets the gateway origin only. */
+
+export class ApiError extends Error {
+  code: string;
+  status: number;
+
+  constructor(code: string, message: string, status: number) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const TOKEN_KEY = "geomindlite_token";
+
+function token(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(init?.headers as Record<string, string> | undefined),
+  };
+  const bearer = token();
+  if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
+  const response = await fetch(path, { ...init, headers });
+  const text = await response.text();
+  let body: unknown = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    const envelope = (body as { error?: { code?: string; message?: string } })
+      ?.error;
+    throw new ApiError(
+      envelope?.code ?? "http_error",
+      envelope?.message ?? `HTTP ${response.status}`,
+      response.status,
+    );
+  }
+  return body as T;
+}
+
+export const api = {
+  health: () => request<Health>("/api/health"),
+  getWorkspace: () => request<{ configured: boolean }>("/api/v1/workspace"),
+  createWorkspace: (path: string, overwrite_ok = false) =>
+    request<{ configured: boolean }>("/api/v1/workspace", {
+      method: "POST",
+      body: JSON.stringify({ path, overwrite_ok }),
+    }),
+  getSettings: () =>
+    request<{ settings: Settings }>("/api/v1/workspace/settings").then(
+      (r) => r.settings,
+    ),
+  updateSettings: (patch: Partial<Settings> & { llm_api_key?: string }) =>
+    request<{ settings: Settings }>("/api/v1/workspace/settings", {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }).then((r) => r.settings),
+
+  listRois: () =>
+    request<{ rois: Roi[] }>("/api/v1/rois").then((r) => r.rois),
+  createRoi: (name: string, geometry: GeoJSON.Geometry) =>
+    request<Roi>("/api/v1/rois", {
+      method: "POST",
+      body: JSON.stringify({ name, geometry }),
+    }),
+  deleteRoi: (id: string) =>
+    request<{ deleted: string }>(`/api/v1/rois/${id}`, { method: "DELETE" }),
+
+  searchScenes: (roi_id: string, sensor: string, date_from: string, date_to: string) =>
+    request<{ scenes: SceneInfo[] }>("/api/v1/data/search", {
+      method: "POST",
+      body: JSON.stringify({ roi_id, sensor, date_from, date_to }),
+    }).then((r) => r.scenes),
+  downloadScene: (
+    roi_id: string,
+    scene_id: string,
+    sensor: string,
+    date_from: string,
+    date_to: string,
+  ) =>
+    request<{ job_id: string }>("/api/v1/data/download", {
+      method: "POST",
+      body: JSON.stringify({ roi_id, scene_id, sensor, date_from, date_to }),
+    }),
+  listScenes: (roi_id?: string) =>
+    request<{ scenes: SceneRecord[] }>(
+      `/api/v1/data/scenes${roi_id ? `?roi_id=${roi_id}` : ""}`,
+    ).then((r) => r.scenes),
+  sensors: () =>
+    request<{ sensors: string[] }>("/api/v1/data/sensors").then(
+      (r) => r.sensors,
+    ),
+  sceneTileUrl: (sceneRowId: string, bands = "red,green,blue") =>
+    `/api/v1/data/tiles/${sceneRowId}/{z}/{x}/{y}.png?bands=${bands}`,
+  basemapTileUrl: () => "/api/v1/basemap/{z}/{x}/{y}.png",
+
+  ingest: (path: string) =>
+    request<{ job_id: string }>("/api/v1/ingest", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    }),
+  listAssets: (include_deleted = false) =>
+    request<{ assets: Asset[] }>(
+      `/api/v1/assets?include_deleted=${include_deleted}`,
+    ).then((r) => r.assets),
+  deleteAsset: (id: string) =>
+    request<{ deleted: string }>(`/api/v1/assets/${id}`, { method: "DELETE" }),
+  search: (query: string, k = 8) =>
+    request<{ hits: SearchHit[] }>("/api/v1/search", {
+      method: "POST",
+      body: JSON.stringify({ query, k }),
+    }).then((r) => r.hits),
+  ask: (question: string) =>
+    request<AnswerReply>("/api/v1/ask", {
+      method: "POST",
+      body: JSON.stringify({ question }),
+    }),
+
+  getJob: (jobId: string) => request<Job>(`/api/v1/jobs/${jobId}`),
+
+  conversations: () =>
+    request<{ conversations: Conversation[] }>("/api/v1/agent/conversations").then(
+      (r) => r.conversations,
+    ),
+  conversation: (id: string) =>
+    request<ConversationDetail>(`/api/v1/agent/conversations/${id}`),
+  tools: () =>
+    request<{ tools: { name: string; kind: string; description: string }[] }>(
+      "/api/v1/agent/tools",
+    ).then((r) => r.tools),
+  reloadTools: () =>
+    request<{ tools: { name: string; kind: string }[] }>(
+      "/api/v1/agent/tools/reload",
+      { method: "POST" },
+    ),
+};
+
+/** POST /agent/chat and read its SSE stream, invoking `onEvent` per frame. */
+export async function streamChat(
+  message: string,
+  conversationId: string | null,
+  onEvent: (event: unknown) => void,
+): Promise<string | null> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const bearer = token();
+  if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
+  const response = await fetch("/api/v1/agent/chat", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      message,
+      conversation_id: conversationId ?? undefined,
+    }),
+  });
+  if (!response.ok || !response.body) {
+    let code = "http_error";
+    try {
+      const body = await response.json();
+      code = body?.error?.code ?? code;
+    } catch {
+      /* keep default */
+    }
+    throw new ApiError(code, `Chat failed (HTTP ${response.status})`, response.status);
+  }
+  return await readSseStream(response.body, onEvent);
+}
+
+/** Parse an SSE byte stream into `data:` frames. Exported for tests. */
+export async function readSseStream(
+  stream: ReadableStream<Uint8Array>,
+  onFrame: (data: string) => void,
+): Promise<string | null> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let lastConversationId: string | null = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let newline = buffer.indexOf("\n");
+    while (newline !== -1) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (line.startsWith("data: ")) {
+        const payload = line.slice(6);
+        onFrame(payload);
+        try {
+          const parsed = JSON.parse(payload) as { conversation_id?: string };
+          if (parsed.conversation_id) lastConversationId = parsed.conversation_id;
+        } catch {
+          /* ignore malformed */
+        }
+      }
+      newline = buffer.indexOf("\n");
+    }
+  }
+  return lastConversationId;
+}
+
+export function setToken(value: string | null) {
+  try {
+    if (value) localStorage.setItem(TOKEN_KEY, value);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+// --- type imports are type-only to keep the client tree-shakeable ---
+import type {
+  AnswerReply,
+  Asset,
+  Conversation,
+  ConversationDetail,
+  Health,
+  Job,
+  Roi,
+  SceneInfo,
+  SceneRecord,
+  SearchHit,
+  Settings,
+} from "./types";

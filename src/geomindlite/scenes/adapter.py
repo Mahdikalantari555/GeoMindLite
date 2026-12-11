@@ -83,13 +83,28 @@ def _scene_info(raw: dict, sensor: str) -> SceneInfo:
 
 def _scene_outcome(raw: dict, sensor: str) -> DownloadOutcome:
     directory = Path(str(raw.get("output_dir") or raw.get("directory") or ""))
-    files = [Path(p) for p in (raw.get("files") or raw.get("band_files") or [])]
+    files_raw = raw.get("files") or raw.get("band_files") or []
+    if isinstance(files_raw, dict):
+        files = [Path(str(v)) for v in files_raw.values()]
+    else:
+        files = [Path(str(p)) for p in files_raw]
     return DownloadOutcome(
         scene_id=str(raw.get("scene_id") or ""),
         directory=directory,
         files=files,
-        metadata=raw,
+        metadata=_jsonable(raw),
     )
+
+
+def _jsonable(value: Any) -> Any:
+    """Coerce upstream payloads (which contain Path objects) to JSON-safe."""
+    if isinstance(value, dict):
+        return {str(k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, Path):
+        return str(value)
+    return value
 
 
 class GeoDataEngineAdapter:

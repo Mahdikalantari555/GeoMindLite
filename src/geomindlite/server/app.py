@@ -110,6 +110,9 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
 
     app.include_router(health_router.router)
+    # alias under /api so the frontend dev proxy (which forwards /api/* only)
+    # can reach health without contacting a second origin
+    app.include_router(health_router.router, prefix="/api")
 
     api = Depends(auth.require_token)
     app.include_router(workspace_router.router, prefix="/api/v1", dependencies=[api])

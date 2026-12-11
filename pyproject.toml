@@ -29,9 +29,10 @@ dependencies = [
     "pymupdf>=1.24",
     # scene acquisition engine (submodule, used as-is — never edited)
     "data-engine",
-    # undeclared runtime dep of data_engine.io.planetary_computer_fetcher (missing
-    # from GeoDataEngine's manifest — flag upstream, never fix in the submodule)
+    # undeclared runtime deps of GeoDataEngine (missing from its manifest —
+    # flag upstream, never fix in the submodule)
     "pystac-client>=0.8",
+    "planetary-computer>=1.0",
     # data_engine/__init__ eagerly imports output/visualization → matplotlib,
     # which GeoDataEngine declares only as an optional extra
     "matplotlib>=3.8",
