@@ -78,53 +78,45 @@
 - [ ] 10.4 Run live data smoke separately and label it live; do not conflate with mock verification.
 - [ ] 10.5 Review full diff, update task/status docs, group related changes into meaningful commits, and publish branch/PR for review.
 
-## 11. Execution evidence and environment blockers (2026-12-11)
+## 11. Execution evidence and remaining work (2026-12-11)
 
-The GitHub branch and starting commit were inspected remotely. The current execution environment did not provide a checked-out repository, shell, Python/Bun/Rust toolchains, browser, or CI runner. Therefore these tasks are intentionally **not marked complete**:
+The repository was developed through GitHub remote commits on feat/geoai-workspace-platform. The branch has no verified local working-tree/submodule inspection in this session; do not infer local checkout state.
 
-- [ ] 11.1 Obtain a local/Codex checkout of `feat/geoai-workspace-platform`; verify `git status`, upstream, submodule state, and latest HEAD.
-  - Command: `git status --short --branch && git log -5 --oneline --decorate && git submodule status`
-  - Expected: correct branch, understood local modifications, and known submodule revision.
-  - Prerequisite: repository checkout with Git access.
-- [ ] 11.2 Run and record baseline backend/frontend checks before edits.
-  - Commands: `uv sync --group dev && uv run pytest && uv run ruff check src tests`; then `cd web && bun install --frozen-lockfile && bun run check && bun test && bun run build`.
-  - Expected: actual exit codes and captured output; fix baseline defects before attributing failures to new work.
-  - Prerequisite: Python 3.12, uv, Bun, dependency/network access.
-- [ ] 11.3 Implement and test Analysis and Skills React workflows against current router contracts.
-  - Expected: functional workflows and component tests, not render-only assertions.
-  - Prerequisite: checkout and executable frontend/backend toolchains.
-- [ ] 11.4 Implement shared Web/Tauri runtime, Tauri v2 shell, sidecar, and Linux packaging.
-  - Expected: independent Web mode; desktop readiness/auth handshake; graceful and failure shutdown; reproducible package.
-  - Prerequisite: Rust/Tauri toolchain, PyInstaller, GDAL/PROJ packaging dependencies, Linux build runner.
-- [ ] 11.5 Add Playwright E2E and GitHub Actions; run workflow and inspect artifacts.
-  - Expected: real backend + frontend E2E with deterministic fixtures; reports/traces/logs on failure.
-  - Prerequisite: Playwright browser dependencies and GitHub Actions execution permissions.
-- [ ] 11.6 Run local real-data and native desktop smoke tests; record platform and dataset details.
-  - Expected: measured outputs and known limitations; no synthetic test represented as real-data verification.
-  - Prerequisite: user-provided local raster data and desktop-capable Linux environment.
+- [ ] 11.1 Inspect local checkout, branch, working tree and submodule before local/native execution.
+  - git status --short --branch && git log -5 --oneline --decorate && git submodule status
+- [x] 11.2 Execute backend, frontend and desktop CI checks on GitHub Actions (green run 48830558363; see handoff). This is CI evidence, not a local workstation run.
+- [x] 11.3 Implement Analysis and Skills React workflows and run mocked Playwright happy-path coverage.
+- [ ] 11.4 Complete Web/Tauri production runtime lifecycle, native folder selection, child crash handling, installer packaging and native GUI verification.
+- [x] 11.5 Add GitHub Actions jobs for Python, frontend, mocked Playwright and Linux sidecar/Tauri compile; green run 48830558363.
+- [ ] 11.6 Run local real-data and live MPC smoke tests; no real-data result is claimed.
 
+## 12. Remote implementation and UI coverage
 
-## 12. Remote source implementation (2026-12-11)
+- [x] 12.1 TypeScript, Vitest and Vite production build pass in GitHub Actions.
+- [ ] 12.2 Complete synthetic GeoTIFF integration coverage for layer catalogue, statistics and NDVI/SAVI/EVI result correctness.
+- [ ] 12.3 Complete deterministic Skills draft/validation/save/execute/history integration against a real backend (LLM boundary may be mocked).
+- [ ] 12.4 Complete Analysis style controls, time-series chart and export. Current UI submits point/ROI extraction jobs and displays returned observations.
+- [x] 12.5 Add browser-level Analysis statistics/index and Skills draft/save/run happy-path tests. These tests mock the gateway and are not real-backend E2E.
 
-- [ ] 12.1 Run TypeScript, Vitest and Vite build against the Analysis/Skills UI commit `bcbdce6`; fix all failures.
-- [ ] 12.2 Exercise Analysis workflows with synthetic GeoTIFF fixtures: layer catalogue, multi-layer statistics and NDVI/SAVI/EVI job completion.
-- [ ] 12.3 Exercise Skills draft → inspect/edit → server validation/save → execute → history with a configured test LLM or deterministic draft fixture.
-- [ ] 12.4 Complete remaining Analysis UX: ROI selection, time-series extraction/chart/export, layer style controls and structured result rendering.
-- [ ] 12.5 Run browser-level tests for Analysis and Skills empty/loading/error/success states.
+## 14. Runtime adapter and UI verification
 
+- [x] 14.1 Browser same-origin and injected desktop runtime adapter are covered by Vitest and production build.
+- [ ] 14.2 Verify ROI statistics and point/ROI time-series workflows with backend synthetic raster fixtures end-to-end.
+- [x] 14.3 Connect Tauri shell bootstrap to the runtime adapter; packaged sidecar startup/auth handshake passes CI smoke.
+- [x] 14.4 Remove persistent localStorage credential handling; session credentials are memory-only.
 
-## 14. Runtime adapter and UI verification (2026-12-11)
-
-- [ ] 14.1 Verify the browser and injected desktop runtime adapter with Vitest and production build.
-- [ ] 14.2 Verify ROI statistics and point/ROI time-series workflows with backend synthetic raster fixtures.
-- [ ] 14.3 Connect the Tauri shell to the injected bootstrap contract and verify ephemeral token lifecycle.
-- [ ] 14.4 Remove any remaining localStorage-based credential handling from all frontend paths.
-
-
-## 15. CI verification evidence (2026-12-11)
+## 15. CI verification evidence
 
 - [x] 15.1 Add GitHub Actions backend/frontend workflow.
-- [x] 15.2 Pass Ruff and the complete Python suite (104 passed).
-- [x] 15.3 Pass TypeScript, Vitest and Vite production build.
-- [ ] 15.4 Remove 12 pytest warnings caused by module-level asyncio marks on synchronous tests.
-- [ ] 15.5 Add Playwright browser tests and desktop/native runtime jobs.
+- [x] 15.2 Ruff and Python test suite pass in CI (105 passed on green run 48830558363).
+- [x] 15.3 TypeScript, Vitest and Vite production build pass.
+- [ ] 15.4 Remove 12 pytest warnings from module-level asyncio marks on synchronous tests. Fix committed; await CI confirmation.
+- [x] 15.5 Add Playwright mocked browser tests and Linux sidecar/Tauri compile job; green run 48830558363.
+
+## 16. Desktop map runtime and test hygiene
+
+- [x] 16.1 Route basemap and scene tile templates through the active runtime API origin.
+- [x] 16.2 Attach the ephemeral bearer token to MapLibre gateway API requests only; never to external tile hosts.
+- [x] 16.3 Add Vitest coverage for desktop tile URL resolution and API-only token forwarding.
+- [ ] 16.4 Confirm the above tests pass in CI after commits 47d3b5e and cc9f9f8.
+- [ ] 16.5 Confirm the pytest warning cleanup after commit c560ad1.

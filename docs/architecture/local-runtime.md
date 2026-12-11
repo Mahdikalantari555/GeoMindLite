@@ -1,5 +1,13 @@
 # Local Web Runtime and Tauri Desktop
 
+## Current implementation status (2026-12-11)
+
+The initial Web/Tauri implementation now exists and is built in CI:
+- React uses a shared runtime adapter; browser mode is same-origin and desktop mode receives a Tauri-injected sidecar URL and ephemeral token.
+- The Tauri 2 shell starts a loopback-only Python sidecar on a dynamic port and consumes its JSON readiness handshake.
+- CI builds the PyInstaller onedir sidecar, smoke-tests startup/authentication, formats/checks Rust and builds the Linux desktop executable.
+
+Not yet verified: launching the native WebView, producing/installing a .deb or AppImage, GDAL/PROJ runtime completeness in a packaged desktop launch, native folder selection, child crash/no-orphan behavior, and secure local-browser production bootstrap. The Playwright UI tests currently mock the gateway.
 ## 1. Objective
 
 Ship two supported ways to run GeoMindLite without maintaining two applications:

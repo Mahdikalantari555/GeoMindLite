@@ -1,40 +1,54 @@
 # GeoMindLite
 
-> The integrated, lean rebuild of [GeoMind](https://github.com/Mahdikalantari555/GeoMind): a data-sovereign remote-sensing agent. Chat on the map — the agent draws ROIs, finds and downloads satellite scenes, reads your documents, and answers with citations or it abstains. Free stack: keyless Planetary Computer data, local ONNX embedder, any OpenAI-compatible LLM (remote free tier or local server).
+> A data-sovereign remote-sensing agent: chat on the map, acquire satellite scenes, inspect raster layers, run deterministic geospatial analysis, and build constrained user workflows.
 
-Under construction — spec-driven development in the open, one OpenSpec change at a time. See `openspec/` for the authoritative specs and `AGENTS.md` for agent guidance.
+Under construction — spec-driven development in the open. See openspec/ for authoritative specs and AGENTS.md for contributor guidance.
 
 ## Stack
 
-- **One Python package** (`geomindlite`, uv-managed, Python 3.12): storage, ingest, retrieval, QA, agent, scene acquisition, FastAPI gateway.
-- **One frontend** (`web/`): React 19 + MapLibre + Tailwind 4, single-file build.
-- **Scene engine**: [GeoDataEngine](https://github.com/Mahdikalantari555/GeoDataEngine) as a git submodule (`vendor/GeoDataEngine`) — consumed as-is, never edited.
+- **Python 3.12 / uv:** one package for storage, ingest, retrieval, QA, agent, scenes and FastAPI gateway.
+- **React 19 / Bun:** one frontend using MapLibre and Tailwind.
+- **GeoDataEngine:** read-only git submodule at vendor/GeoDataEngine.
 
-## Status
+## Current status
 
-- Analysis and Skills React views are connected to the `/api/v1` backend. Frontend typecheck, Vitest and production build pass in GitHub Actions.
-- A shared runtime adapter now supports same-origin browser mode and injected desktop API endpoint/session credentials; credentials are memory-only. Tauri shell and packaged sidecar remain pending.
+- **Analysis UI:** layer selection, multi-layer statistics, optional ROI statistics, NDVI/SAVI/EVI jobs, point/ROI time-series submission and structured result display.
+- **Skills UI:** draft from natural language, inspect/edit the constrained JSON definition, save, execute and view run history.
+- **Shared runtime:** same-origin browser API mode plus Tauri-injected desktop API base URL and per-launch bearer token. Tokens remain in memory. MapLibre tile requests use the same runtime origin and attach the token only to gateway API URLs.
+- **Desktop foundation:** Tauri 2 Rust shell, dynamic-port Python sidecar, JSON readiness handshake, per-launch token, PyInstaller onedir build and Linux CI compile/smoke coverage.
+- **CI:** backend, frontend, mocked Playwright workflows and Linux desktop/sidecar jobs passed on the recorded green run below. Newer runtime and test-cleanup commits are awaiting their own CI result.
 
+| Capability | State |
+|---|---|
+| Workspace, ingest, retrieval, QA, scene acquisition and agent | Existing implementation |
+| Raster analysis and safe Skills backend | Implemented; Python suite runs in CI |
+| Analysis and Skills React workflows | Implemented; mocked browser flows pass |
+| Browser/Tauri shared API adapter | Implemented; browser production launch not yet verified |
+| Tauri shell and packaged sidecar | Initial Linux build + sidecar smoke pass; native GUI/package not yet runtime-verified |
+| CI / Playwright | CI green; Playwright currently mocks the gateway |
+| Real MPC data validation | Not run in this environment |
 
-| Capability | Change | State |
-|---|---|---|
-| Workspace + storage | `bootstrap-workspace-storage` | **done** |
-| Document ingest | `add-document-ingest` | **done** |
-| Hybrid search + cited QA | `add-hybrid-search-qa` | **done** |
-| Scene acquisition | `add-scene-acquisition` | **done** |
-| Agent chat + plugins | `add-agent-chat-tools` | **done** |
-| Raster analysis and safe Skills backend | `51b4a4b` | implemented; test execution not independently verified in this handoff |
-| Initial analysis/Skills backend tests | `a321408` | committed; test execution not independently verified in this handoff |
-| Analysis and Skills React workflows | `build-geoai-workspace` | implemented; CI passing |
-| Shared runtime adapter | `build-geoai-workspace` | implemented; Tauri bootstrap integration pending |
-| Tauri shell and packaged Python sidecar | `build-geoai-workspace` | pending |
-| GitHub Actions CI | `build-geoai-workspace` | active; backend and frontend checks configured |
-| Playwright E2E | `build-geoai-workspace` | pending |
+## Verified CI evidence
 
-## Execution handoff
+Green run [48830558363](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48830558363) on commit 7ce47e5.
 
-Tauri sidecar packaging, Playwright browser tests and local real-data smoke tests remain. See [the execution handoff](docs/EXECUTION-HANDOFF-WEB-DESKTOP-CI.md) for verified implementation, CI evidence, remaining blockers and continuation steps.
+- Python: Ruff passed; **105 tests passed**, with 12 pytest marker warnings.
+- Frontend: TypeScript, Vitest and Vite production build passed.
+- Playwright: Analysis and Skills mocked-gateway browser flows passed.
+- Desktop: PyInstaller sidecar built and passed startup/auth smoke; Rust formatting, cargo check and release executable build passed.
+
+Later commits fix desktop map tile routing/authentication and remove the 12 synchronous-test asyncio-marker warnings. Their CI runs are pending; see the execution handoff for the latest SHA and status.
+
+## Remaining work
+
+- Add native workspace folder selection and least-privilege Tauri capabilities.
+- Verify sidecar crash detection, shutdown/orphan behavior from the Rust host, and packaged GDAL/PROJ runtime assets.
+- Produce and launch a real Linux installer/AppImage; test the native WebView.
+- Add deterministic real-backend Playwright coverage for Analysis and Skills.
+- Finish Analysis style editing, time-series visualization and export.
+- Run a separately labelled smoke test against user-provided local data / MPC archive.
+- Complete security review of production local-browser bootstrap and launch lifecycle.
 
 ## Development
 
-See `AGENTS.md` for canonical local development commands and the OpenSpec workflow.
+See AGENTS.md for canonical uv/Bun commands and the OpenSpec workflow.
