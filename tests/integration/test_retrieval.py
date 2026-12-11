@@ -11,7 +11,6 @@ from geomindlite.retrieval import hybrid_search
 from geomindlite.retrieval.fusion import rrf_fuse
 from geomindlite.workspace import create_workspace
 
-pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture
@@ -106,6 +105,7 @@ def test_degraded_sparse_only(corpus) -> None:
     assert hits
 
 
+@pytest.mark.asyncio
 async def test_search_route(app, client, tmp_path):
     from geomindlite.ingest.pipeline import ingest_file
     from geomindlite.workspace import create_workspace
