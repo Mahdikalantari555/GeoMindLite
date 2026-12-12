@@ -157,6 +157,9 @@ jobs:
             # linuxdeploy may fail before it writes AppRun; provide a minimal
             # AppDir launcher so the staged desktop bundle remains executable.
             if [[ ! -x "$appdir/AppRun" ]]; then
+              # linuxdeploy can leave a dangling AppRun symlink. Remove it
+              # before redirecting output, otherwise the shell follows it.
+              rm -f "$appdir/AppRun"
               cat > "$appdir/AppRun" <<'APP_RUN'
           #!/bin/sh
           APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
@@ -201,6 +204,19 @@ jobs:
             echo "AppImage missing or invalid; preparing AppDir tar.gz fallback."
             appdir="src-tauri/target/release/bundle/appimage/GeoMindLite.AppDir"
             test -d "$appdir"
+            # A present-but-dangling AppRun symlink is not a usable launcher.
+            # Replace any non-executable entry with a self-contained launcher.
+            if [[ ! -x "$appdir/AppRun" ]]; then
+              rm -f "$appdir/AppRun"
+              cat > "$appdir/AppRun" <<'APP_RUN'
+          #!/bin/sh
+          APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+          export LD_LIBRARY_PATH="$APPDIR/usr/lib:$APPDIR/usr/lib/GeoMindLite:$APPDIR/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export PATH="$APPDIR/usr/bin:$PATH"
+          exec "$APPDIR/usr/bin/GeoMindLite" "$@"
+          APP_RUN
+              chmod +x "$appdir/AppRun"
+            fi
             test -x "$appdir/AppRun"
             test -x "$appdir/usr/bin/GeoMindLite"
             sidecar=$(find "$appdir/usr/lib/GeoMindLite" -type f -name geomindlite-sidecar -perm -u+x -print -quit)
