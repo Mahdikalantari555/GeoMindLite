@@ -47,10 +47,15 @@ def _registry(state: AppState, workspace) -> ToolRegistry:
     return registry
 
 
-@router.post("/chat")
-async def chat(body: ChatBody, request: Request) -> StreamingResponse:
-    """Start a durable Agent run; the HTTP stream is only a subscriber."""
-    state = _require_state(request)
+class UIChatBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    messages: list[dict[str, Any]] = Field(default_factory=list)
+    conversation_id: str | None = None
+
+
+async def _start_agent_run(
+    state: AppState, body: ChatBody
+) -> tuple[str, str, asyncio.Queue]:
     workspace = state.workspace
     assert workspace is not None
     conversation_id = body.conversation_id or uuid.uuid4().hex[:16]
@@ -73,7 +78,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     queue = state.bus.subscribe()
 
     async def persist_event(event: dict[str, Any]) -> None:
-        safe = dict(event)
+        safe = {**event, "timestamp": event.get("timestamp", time.time())}
         if safe.get("type") == "tool_call":
             arguments = safe.get("arguments")
             safe["arguments"] = {
@@ -122,6 +127,7 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                 if event.get("type") == "done":
                     terminal_status = "failed" if failed else "completed"
                     error_code = "agent_failed" if failed else None
+
                     def mark_terminal(conn, status=terminal_status, code=error_code):
                         conn.execute(
                             "UPDATE agent_run SET status=?,error_code=?,updated_at=? "
@@ -157,6 +163,14 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             "WHERE run_id=?", (time.time(), run_id),
         ))
         raise
+    return conversation_id, run_id, queue
+
+
+@router.post("/chat")
+async def chat(body: ChatBody, request: Request) -> StreamingResponse:
+    """Legacy SSE endpoint retained for existing clients."""
+    state = _require_state(request)
+    conversation_id, run_id, queue = await _start_agent_run(state, body)
 
     async def stream() -> AsyncIterator[str]:
         try:
@@ -174,6 +188,98 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
     return StreamingResponse(
         stream(), media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/ui-chat")
+async def ui_chat(body: UIChatBody, request: Request) -> StreamingResponse:
+    """Vercel AI SDK UI-message stream adapter over the durable Python Agent runtime."""
+    state = _require_state(request)
+    last_user = next(
+        (message for message in reversed(body.messages) if message.get("role") == "user"),
+        None,
+    )
+    parts = last_user.get("parts", []) if last_user else []
+    message_text = "".join(
+        str(part.get("text", ""))
+        for part in parts
+        if isinstance(part, dict) and part.get("type") == "text"
+    ).strip()
+    if not message_text:
+        raise GeoLiteError("empty_message", "A non-empty user text message is required.", http_status=400)
+
+    conversation_id, run_id, queue = await _start_agent_run(
+        state, ChatBody(message=message_text, conversation_id=body.conversation_id)
+    )
+
+    def frame(chunk: dict[str, Any]) -> str:
+        return f"data: {json.dumps(chunk, ensure_ascii=False, default=str)}\n\n"
+
+    async def stream() -> AsyncIterator[str]:
+        text_id = f"text-{run_id}"
+        cancelled = False
+        try:
+            yield frame({"type": "start", "messageId": run_id})
+            yield frame({"type": "data-run", "data": {"run_id": run_id}})
+            yield frame({
+                "type": "data-conversation",
+                "data": {"conversation_id": conversation_id},
+            })
+            while True:
+                item = await queue.get()
+                if item.get("type") != "agent_run" or item.get("run_id") != run_id:
+                    continue
+                event = item["payload"]
+                kind = event.get("type")
+                if kind == "status":
+                    yield frame({"type": "data-agent-status", "data": event})
+                elif kind == "tool_call":
+                    yield frame({"type": "data-tool-call", "data": event})
+                elif kind == "tool_result":
+                    yield frame({"type": "data-tool-result", "data": event})
+                    yield frame({"type": "finish-step"})
+                elif kind == "memory_proposal":
+                    yield frame({"type": "data-memory-proposal", "data": event})
+                elif kind == "map_action":
+                    yield frame({"type": "data-map-action", "data": event})
+                elif kind == "message":
+                    yield frame({"type": "text-start", "id": text_id})
+                    yield frame({
+                        "type": "text-delta", "id": text_id,
+                        "delta": str(event.get("text", "")),
+                    })
+                    yield frame({"type": "text-end", "id": text_id})
+                    yield frame({
+                        "type": "data-conversation",
+                        "data": {"conversation_id": conversation_id},
+                    })
+                elif kind == "error":
+                    cancelled = event.get("code") == "run_cancelled"
+                    yield frame({"type": "data-agent-error", "data": event})
+                    if not cancelled:
+                        yield frame({
+                            "type": "error",
+                            "errorText": str(event.get("code", "agent_failed")),
+                        })
+                elif kind == "done":
+                    yield frame({"type": "data-conversation", "data": event})
+                    if cancelled:
+                        yield frame({"type": "abort", "reason": "run_cancelled"})
+                    else:
+                        yield frame({"type": "finish"})
+                    yield "data: [DONE]\n\n"
+                    break
+        finally:
+            state.bus.unsubscribe(queue)
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "x-vercel-ai-ui-message-stream": "v1",
+        },
     )
 
 

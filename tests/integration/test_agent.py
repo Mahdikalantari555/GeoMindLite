@@ -529,3 +529,45 @@ async def test_agent_memory_tool_creates_pending_proposal_only(app, tmp_path):
     assert await app.state.core.read(
         lambda conn: conn.execute("SELECT COUNT(*) FROM memory_item").fetchone()[0]
     ) == 0
+
+
+async def test_ai_sdk_ui_chat_adapter_streams_protocol_chunks(app, client, tmp_path, monkeypatch):
+    workspace = create_workspace(tmp_path / "ui-stream-workspace")
+    await app.state.core.install_workspace(workspace)
+    from geomindlite.agent import core as agent_core
+
+    async def fake_chat(settings, messages, tools):
+        return FakeToolReply(content="UI stream adapter works.", tool_calls=[])
+
+    monkeypatch.setattr(agent_core, "chat_with_tools", fake_chat)
+    response = await client.post(
+        "/api/v1/agent/ui-chat",
+        json={
+            "conversation_id": None,
+            "messages": [
+                {"id": "user-1", "role": "user", "parts": [
+                    {"type": "text", "text": "test the UI stream"}
+                ]}
+            ],
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["x-vercel-ai-ui-message-stream"] == "v1"
+    chunks = [
+        json.loads(line[6:])
+        for line in response.text.splitlines()
+        if line.startswith("data: ") and line[6:] != "[DONE]"
+    ]
+    chunk_types = [chunk["type"] for chunk in chunks]
+    assert chunk_types[0] == "start"
+    assert "data-run" in chunk_types
+    assert "data-agent-status" in chunk_types
+    assert "text-start" in chunk_types
+    assert "text-delta" in chunk_types
+    assert "text-end" in chunk_types
+    assert chunk_types[-1] == "finish"
+    assert any(
+        chunk.get("delta") == "UI stream adapter works."
+        for chunk in chunks if chunk["type"] == "text-delta"
+    )
+    assert "data: [DONE]" in response.text

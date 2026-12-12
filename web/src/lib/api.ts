@@ -45,6 +45,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  agentUiChatUrl: () => apiUrl("/api/v1/agent/ui-chat"),
+  authHeaders: () => {
+    const bearer = token();
+    return bearer ? { Authorization: `Bearer ${bearer}` } : {};
+  },
   health: () => request<Health>("/api/health"),
   getWorkspace: () => request<{ configured: boolean }>("/api/v1/workspace"),
   createWorkspace: (path: string, overwrite_ok = false) =>
