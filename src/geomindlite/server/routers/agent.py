@@ -150,7 +150,8 @@ async def _start_agent_run(
         except asyncio.CancelledError:
             def cancel_if_active(conn) -> str:
                 conn.execute(
-                    "UPDATE agent_run SET status='cancelled',error_code='run_cancelled',updated_at=? "
+                    "UPDATE agent_run SET status='cancelled',"
+                    "error_code='run_cancelled',updated_at=? "
                     "WHERE run_id=? AND status IN ('pending','running')",
                     (time.time(), run_id),
                 )
@@ -555,11 +556,11 @@ async def replay_run_events(
             # Subscribe before reading, drain all persisted pages, then consume
             # queued live events. Sequence checks discard overlap duplicates.
             while True:
-                rows = await state.read(lambda conn: [
+                rows = await state.read(lambda conn, cursor=last: [
                     dict(row) for row in conn.execute(
                         "SELECT sequence,payload FROM agent_run_event "
                         "WHERE run_id=? AND sequence>? ORDER BY sequence LIMIT ?",
-                        (run_id, last, limit),
+                        (run_id, cursor, limit),
                     ).fetchall()
                 ])
                 for row in rows:
