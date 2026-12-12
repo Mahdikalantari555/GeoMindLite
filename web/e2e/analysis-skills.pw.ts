@@ -42,6 +42,11 @@ async function mockGateway(page: import("@playwright/test").Page) {
       ] },
     }});
     if (path === "/api/v1/skills" && method === "POST") {
+      const body = request.postDataJSON() as {definition?:{steps?:{params?:Record<string,unknown>}[]}};
+      const params = body.definition?.steps?.[0]?.params;
+      if (params?.index !== "savi" || params?.soil_factor !== 0.6) {
+        return route.fulfill({ status: 422, json: { error: { code: "invalid_skill", message: "visual edits were not serialized" } } });
+      }
       saved = true;
       return route.fulfill({ json: {
         id: "skill-1", name: "Field health check", description: "Compute vegetation index",
@@ -93,7 +98,9 @@ test("Skills tab drafts, validates, saves and runs a workflow", async ({ page })
   await page.getByRole("button", { name: "Skills" }).click();
   await page.getByPlaceholder("Describe the geospatial workflow…").fill("Calculate NDVI for the current field");
   await page.getByRole("button", { name: "Generate draft" }).click();
-  await expect(page.getByText("Review workflow")).toBeVisible();
+  await expect(page.getByText("Visual workflow editor")).toBeVisible();
+  await page.getByLabel("Index").selectOption("savi");
+  await page.getByLabel("Soil factor").fill("0.6");
   await page.getByRole("button", { name: "Validate and save version" }).click();
   await expect(page.getByText("Field health check").first()).toBeVisible();
   await page.getByRole("button", { name: "Run skill" }).click();
