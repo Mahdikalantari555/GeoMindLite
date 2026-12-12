@@ -67,19 +67,30 @@ class AppState:
 
     @property
     def is_default_project(self) -> bool:
-        return not (
-            os.environ.get(PROJECT_ENV, "").strip()
-            or os.environ.get(LEGACY_WORKSPACE_ENV, "").strip()
-        )
+        if os.environ.get(PROJECT_ENV, "").strip() or os.environ.get(
+            LEGACY_WORKSPACE_ENV, ""
+        ).strip():
+            return False
+        return self.workspace_root.resolve() == DEFAULT_PROJECT_DIR.resolve()
 
     @property
     def project_name(self) -> str:
         return "Default Project" if self.is_default_project else self.workspace_root.name
 
     async def install_workspace(self, workspace: Workspace) -> None:
+        """Activate another Project without deleting the previous one."""
+        previous = self.workspace
+        if previous is workspace:
+            return
+        if previous is not None:
+            # Finish/cancel work against the old database before switching it.
+            await self.jobs.shutdown()
         async with self._write_lock:
             self.workspace = workspace
-        await self.jobs.configure(workspace.db)
+            await self.jobs.configure(workspace.db)
+            if previous is not None:
+                await to_thread.run_sync(previous.db.close)
+        log.info("active Project changed to: %s", workspace.root)
 
     async def ensure_workspace(self) -> Workspace:
         """Open an existing Project or initialize it on first use."""
@@ -96,7 +107,7 @@ class AppState:
                 workspace = await to_thread.run_sync(create_workspace, root)
             self.workspace = workspace
             await self.jobs.configure(workspace.db)
-            log.info("project opened: %s", workspace.root)
+            log.info("Project opened: %s", workspace.root)
             return workspace
 
     async def read(self, fn: Callable[[Any], T]) -> T:
