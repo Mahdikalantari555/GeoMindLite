@@ -407,3 +407,27 @@ async def test_job_registration_finishes_when_submit_caller_is_cancelled(
 
     result = await registry.cancel("cancelled-submit-child")
     assert result["status"] == "cancelled"
+
+
+async def test_repeated_job_cancellation_is_idempotent():
+    registry = JobRegistry(EventBus())
+    started = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def worker(handle):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            finished.set()
+
+    job_id = await registry.submit("repeat-cancel", worker)
+    await started.wait()
+    results = await asyncio.gather(
+        registry.cancel(job_id),
+        registry.cancel(job_id),
+    )
+
+    assert all(result is not None and result["status"] == "cancelled" for result in results)
+    assert finished.is_set()
+    assert registry.get(job_id)["status"] == "cancelled"

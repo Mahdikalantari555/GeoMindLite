@@ -78,8 +78,11 @@ async function mockGateway(
         { type: "status", stage: "executing", run_id: "run-restore", sequence: 1, timestamp: 1 },
         { type: "tool_call", name: "layer_statistics", arguments: { parameter_names: ["layer_ids"] }, run_id: "run-restore", sequence: 2, timestamp: 1 },
         { type: "tool_result", name: "layer_statistics", result: JSON.stringify({ job_id: "restored-job", status: "running" }), run_id: "run-restore", sequence: 3, timestamp: 2 },
-        { type: "message", text: "Restored run result.", run_id: "run-restore", sequence: 4, timestamp: 2 },
-        { type: "done", conversation_id: "conversation-restore", run_id: "run-restore", sequence: 5, timestamp: 2 },
+        { type: "text_start", id: "text-restore", run_id: "run-restore", sequence: 4, timestamp: 2 },
+        { type: "text_delta", id: "text-restore", delta: "Restored run result.", run_id: "run-restore", sequence: 5, timestamp: 2 },
+        { type: "text_end", id: "text-restore", run_id: "run-restore", sequence: 6, timestamp: 2 },
+        { type: "message", text: "Restored run result.", run_id: "run-restore", sequence: 7, timestamp: 2 },
+        { type: "done", conversation_id: "conversation-restore", run_id: "run-restore", sequence: 8, timestamp: 2 },
       ];
       return route.fulfill({
         headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
@@ -305,9 +308,9 @@ test("Acquisition search uses the explicitly selected AOI", async ({ page }) => 
 test("Agent restores persisted timeline events after a page refresh", async ({ page }) => {
   await mockGateway(page, { activeRun: true });
   await page.goto("/");
-  await expect(page.getByText("Restored run result.")).toBeVisible();
+  await expect(page.getByText("Restored run result.", { exact: true })).toHaveCount(1);
   await page.reload();
-  await expect(page.getByText("Restored run result.")).toBeVisible();
+  await expect(page.getByText("Restored run result.", { exact: true })).toHaveCount(1);
   await page.getByText(/Activity timeline/).click();
   await expect(page.getByText("layer_statistics", { exact: true })).toBeVisible();
 });

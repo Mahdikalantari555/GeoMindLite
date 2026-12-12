@@ -338,15 +338,18 @@ class JobRegistry:
             job = self._jobs.get(job_id)
             task = job.task if job is not None else None
             terminal = job.is_terminal if job is not None else True
+            cancel_requested = job.cancel_event.is_set() if job is not None else False
+            if job is not None and not terminal:
+                job.cancel_event.set()
         if job is None:
             return None
         if terminal:
             return job.public(include_result=True)
-        job.cancel_event.set()
         if task is None:
             await self._update(job, status="cancelled", stage="cancelled")
             return self.get(job_id)
-        task.cancel()
+        if not cancel_requested:
+            task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         if not job.is_terminal:
             await self._update(job, status="cancelled", stage="cancelled")
