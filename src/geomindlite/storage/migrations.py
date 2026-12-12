@@ -318,6 +318,40 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ON background_job(status, updated_at DESC)",
         ),
     ),
+    Migration(
+        version=8,
+        statements=(
+            """
+            CREATE TABLE IF NOT EXISTS agent_run (
+                run_id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
+                status TEXT NOT NULL CHECK (
+                    status IN ('pending','running','completed','failed','cancelled','interrupted')
+                ),
+                error_code TEXT,
+                last_sequence INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_agent_run_conversation "
+            "ON agent_run(conversation_id, created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_agent_run_status "
+            "ON agent_run(status, updated_at DESC)",
+            """
+            CREATE TABLE IF NOT EXISTS agent_run_event (
+                run_id TEXT NOT NULL REFERENCES agent_run(run_id) ON DELETE CASCADE,
+                sequence INTEGER NOT NULL,
+                event_type TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                PRIMARY KEY (run_id, sequence)
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_agent_run_event_created "
+            "ON agent_run_event(run_id, created_at)",
+        ),
+    ),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version if MIGRATIONS else 0
