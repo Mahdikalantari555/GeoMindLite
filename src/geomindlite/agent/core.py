@@ -22,7 +22,7 @@ from anyio import to_thread
 from geomindlite.agent.plugins import load_plugin_tools
 from geomindlite.agent.tools import AgentContext, ToolSpec, builtin_tools
 from geomindlite.errors import GeoLiteError
-from geomindlite.qa.llm import LLMUnavailable, chat_with_tools
+from geomindlite.qa.llm import LLMUnavailable, chat_with_tools, chat_with_tools_stream
 
 log = logging.getLogger("geomindlite.agent")
 
@@ -190,6 +190,7 @@ async def run_chat(
             await _run_turn(
                 state, workspace, conversation_id, user_text,
                 registry, chat_call, emit_event, run_id,
+                stream_text=chat_fn is None,
             )
         except Exception as exc:  # noqa: BLE001 — typed events only
             log.error("agent turn failed", exc_info=exc)
@@ -216,6 +217,8 @@ async def run_chat(
 async def _run_turn(
     state, workspace, conversation_id, user_text, registry, chat_call, emit,
     run_id: str | None = None,
+    *,
+    stream_text: bool = False,
 ) -> None:
     started = time.monotonic()
     tool_calls_used = 0
@@ -261,13 +264,33 @@ async def _run_turn(
     messages.append({"role": "user", "content": user_text})
     settings = workspace.settings
 
+    async def call_chat(tools: list[dict]) -> Any:
+        if not stream_text:
+            return await chat_call(settings, messages, tools)
+        text_id = f"text-{uuid.uuid4().hex[:12]}"
+        await emit({"type": "text_start", "id": text_id})
+
+        async def on_text_delta(delta: str) -> None:
+            await emit({
+                "type": "text_delta",
+                "id": text_id,
+                "delta": delta,
+            })
+
+        try:
+            return await chat_with_tools_stream(
+                settings, messages, tools, on_text_delta
+            )
+        finally:
+            await emit({"type": "text_end", "id": text_id})
+
     for _ in range(_MAX_ITERATIONS):
         if time.monotonic() - started > _WALL_SECONDS or tool_calls_used >= _MAX_TOOL_CALLS:
             await emit({"type": "status", "stage": "budget-exhausted"})
             break
         await emit({"type": "status", "stage": "planning"})
         try:
-            reply = await chat_call(settings, messages, registry.openai_tools())
+            reply = await call_chat(registry.openai_tools())
         except LLMUnavailable:
             log.warning("agent llm unavailable", exc_info=True)
             await emit({"type": "status", "stage": "failed"})
@@ -391,7 +414,7 @@ async def _run_turn(
         {"role": "user", "content": "Budget reached — summarize progress now."}
     )
     try:
-        reply = await chat_call(settings, messages, [])
+        reply = await call_chat([])
     except LLMUnavailable:
         await emit({"type": "status", "stage": "failed"})
         await emit({"type": "error", "code": "llm_unavailable"})

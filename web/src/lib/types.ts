@@ -96,6 +96,9 @@ export interface AnswerReply {
 }
 
 export type AgentEvent =
+  | { type: "text_start"; id: string }
+  | { type: "text_delta"; id: string; delta: string }
+  | { type: "text_end"; id: string }
   | { type: "status"; stage: string }
   | { type: "tool_call"; name: string; arguments: Record<string, unknown> }
   | { type: "tool_result"; name: string; result: string }

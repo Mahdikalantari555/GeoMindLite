@@ -256,11 +256,12 @@ async def test_agent_routes(app, client, tmp_path):
     app.state.core._agent_registry = ToolRegistry(workspace)
     from geomindlite.agent import core as agent_core
 
-    async def fake_chat(settings, messages, tools_list):
+    async def fake_chat(settings, messages, tools_list, on_text_delta):
+        await on_text_delta("Plain answer, no tools.")
         return FakeToolReply(content="Plain answer, no tools.", tool_calls=[])
 
-    original = agent_core.chat_with_tools
-    agent_core.chat_with_tools = fake_chat
+    original = agent_core.chat_with_tools_stream
+    agent_core.chat_with_tools_stream = fake_chat
     scope = {
         "type": "http", "asgi": {"version": "3.0"}, "method": "POST",
         "path": "/api/v1/agent/chat", "headers": [
@@ -319,7 +320,7 @@ async def test_agent_routes(app, client, tmp_path):
     assert replayed and replayed[-1]["type"] == "done"
     assert [e["sequence"] for e in replayed] == sorted(e["sequence"] for e in replayed)
     task.cancel()
-    agent_core.chat_with_tools = original
+    agent_core.chat_with_tools_stream = original
 
     # conversation persisted and listed
     convs = await client.get("/api/v1/agent/conversations")
@@ -367,11 +368,12 @@ async def test_agent_run_survives_http_client_disconnect(app, client, tmp_path, 
     await app.state.core.install_workspace(workspace)
     from geomindlite.agent import core as agent_core
 
-    async def delayed_chat(settings, messages, tools):
+    async def delayed_chat(settings, messages, tools, on_text_delta):
         await asyncio.sleep(0.2)
+        await on_text_delta("Completed after disconnect.")
         return FakeToolReply(content="Completed after disconnect.", tool_calls=[])
 
-    monkeypatch.setattr(agent_core, "chat_with_tools", delayed_chat)
+    monkeypatch.setattr(agent_core, "chat_with_tools_stream", delayed_chat)
     request = asyncio.create_task(client.post(
         "/api/v1/agent/chat", json={"message": "finish after disconnect"}
     ))
@@ -403,11 +405,11 @@ async def test_agent_run_can_be_cancelled_from_gateway(app, client, tmp_path, mo
     await app.state.core.install_workspace(workspace)
     from geomindlite.agent import core as agent_core
 
-    async def waiting_chat(settings, messages, tools):
+    async def waiting_chat(settings, messages, tools, on_text_delta):
         await asyncio.sleep(30)
         return FakeToolReply(content="This should not be returned.", tool_calls=[])
 
-    monkeypatch.setattr(agent_core, "chat_with_tools", waiting_chat)
+    monkeypatch.setattr(agent_core, "chat_with_tools_stream", waiting_chat)
     request = asyncio.create_task(client.post(
         "/api/v1/agent/chat", json={"message": "cancel this run"}
     ))
@@ -526,10 +528,12 @@ async def test_ai_sdk_ui_chat_adapter_streams_protocol_chunks(app, client, tmp_p
     await app.state.core.install_workspace(workspace)
     from geomindlite.agent import core as agent_core
 
-    async def fake_chat(settings, messages, tools):
+    async def fake_chat(settings, messages, tools, on_text_delta):
+        await on_text_delta("UI stream ")
+        await on_text_delta("adapter works.")
         return FakeToolReply(content="UI stream adapter works.", tool_calls=[])
 
-    monkeypatch.setattr(agent_core, "chat_with_tools", fake_chat)
+    monkeypatch.setattr(agent_core, "chat_with_tools_stream", fake_chat)
     response = await client.post(
         "/api/v1/agent/ui-chat",
         json={
@@ -556,10 +560,10 @@ async def test_ai_sdk_ui_chat_adapter_streams_protocol_chunks(app, client, tmp_p
     assert "text-delta" in chunk_types
     assert "text-end" in chunk_types
     assert chunk_types[-1] == "finish"
-    assert any(
-        chunk.get("delta") == "UI stream adapter works."
+    assert "".join(
+        chunk.get("delta", "")
         for chunk in chunks if chunk["type"] == "text-delta"
-    )
+    ) == "UI stream adapter works."
     assert "data: [DONE]" in response.text
 
 

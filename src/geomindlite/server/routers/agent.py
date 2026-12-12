@@ -339,6 +339,9 @@ async def ui_chat(body: UIChatBody, request: Request) -> StreamingResponse:
 
     async def stream() -> AsyncIterator[str]:
         text_id = f"text-{run_id}"
+        current_text_id = text_id
+        current_text_segment = ""
+        last_text_segment = ""
         cancelled = False
         failed = False
         try:
@@ -369,14 +372,35 @@ async def ui_chat(body: UIChatBody, request: Request) -> StreamingResponse:
                     yield frame({"type": "data-approval-resolved", "data": event})
                 elif kind == "map_action":
                     yield frame({"type": "data-map-action", "data": event})
-                elif kind == "message":
-                    yield frame({"type": "finish-step"})
-                    yield frame({"type": "text-start", "id": text_id})
+                elif kind == "text_start":
+                    current_text_id = str(event.get("id") or text_id)
+                    current_text_segment = ""
+                    yield frame({"type": "text-start", "id": current_text_id})
+                elif kind == "text_delta":
+                    delta = str(event.get("delta", ""))
+                    current_text_segment += delta
                     yield frame({
-                        "type": "text-delta", "id": text_id,
-                        "delta": str(event.get("text", "")),
+                        "type": "text-delta",
+                        "id": str(event.get("id") or current_text_id),
+                        "delta": delta,
                     })
-                    yield frame({"type": "text-end", "id": text_id})
+                elif kind == "text_end":
+                    last_text_segment = current_text_segment
+                    yield frame({
+                        "type": "text-end",
+                        "id": str(event.get("id") or current_text_id),
+                    })
+                elif kind == "message":
+                    final_text = str(event.get("text", ""))
+                    if final_text and last_text_segment != final_text:
+                        yield frame({"type": "text-start", "id": text_id})
+                        yield frame({
+                            "type": "text-delta",
+                            "id": text_id,
+                            "delta": final_text,
+                        })
+                        yield frame({"type": "text-end", "id": text_id})
+                    yield frame({"type": "finish-step"})
                     yield frame({
                         "type": "data-conversation",
                         "data": {"conversation_id": conversation_id},

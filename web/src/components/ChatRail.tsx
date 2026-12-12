@@ -77,8 +77,11 @@ function toDisplayMessages(messages: UIMessage[]): ChatMessage[] {
         text?: string;
         data?: Record<string, unknown>;
       }>;
-      const text = parts.filter((part) => part.type === "text")
-        .map((part) => part.text ?? "").join("");
+      const text = parts.map((part) => {
+        if (part.type === "text") return part.text ?? "";
+        if (part.type === "data-agent-text-delta") return String(part.data?.delta ?? "");
+        return "";
+      }).join("");
       const activity: ActivityItem[] = [];
       const approvals: ApprovalRequest[] = [];
       let stage: string | undefined;
@@ -461,25 +464,29 @@ export function ChatRail(props: { map: MapHandle | null }) {
           });
         };
 
+        let currentTextSegment = "";
+        let lastTextSegment = "";
         await streamAgentRunEvents(run.run_id, 0, (raw: unknown) => {
           if (disposed) return;
-          const event = raw as AgentEvent & {run_id?:string;sequence?:number;timestamp?:number};
+          const event = raw as AgentEvent & {
+            run_id?:string;sequence?:number;timestamp?:number;id?:string;delta?:string;
+          };
           const data = { ...event, timestamp: event.timestamp ?? Date.now() / 1000 };
-          if (event.type === "message") {
-            setMessages((previous) => {
-              const next = [...previous];
-              let index = next.length - 1;
-              while (index >= 0 && next[index].role !== "assistant") index -= 1;
-              if (index >= 0) {
-                const message = next[index];
-                const parts = [...message.parts];
-                const textIndex = parts.findIndex((part) => part.type === "text");
-                if (textIndex >= 0) parts[textIndex] = { type: "text", text: event.text };
-                else parts.push({ type: "text", text: event.text });
-                next[index] = { ...message, parts };
-              }
-              return next;
+          if (event.type === "text_start") {
+            currentTextSegment = "";
+          } else if (event.type === "text_delta") {
+            const delta = event.delta ?? "";
+            currentTextSegment += delta;
+            appendPart({
+              type: "data-agent-text-delta",
+              data: { delta, sequence: event.sequence, id: event.id },
             });
+          } else if (event.type === "text_end") {
+            lastTextSegment = currentTextSegment;
+          } else if (event.type === "message") {
+            if (lastTextSegment !== event.text) {
+              appendPart({ type: "text", text: event.text });
+            }
           } else if (event.type === "done") {
             appendPart({ type: "data-conversation", data: { conversation_id: event.conversation_id, ...data } });
           } else {
