@@ -309,7 +309,7 @@ test("Agent restores persisted timeline events after a page refresh", async ({ p
   await page.reload();
   await expect(page.getByText("Restored run result.")).toBeVisible();
   await page.getByText(/Activity timeline/).click();
-  await expect(page.getByText("layer_statistics")).toBeVisible();
+  await expect(page.getByText("layer_statistics", { exact: true })).toBeVisible();
 });
 
 test("Stop cancels a restored active Agent run through the backend", async ({ page }) => {
