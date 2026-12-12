@@ -218,8 +218,10 @@ async def ui_chat(body: UIChatBody, request: Request) -> StreamingResponse:
     async def stream() -> AsyncIterator[str]:
         text_id = f"text-{run_id}"
         cancelled = False
+        failed = False
         try:
             yield frame({"type": "start", "messageId": run_id})
+            yield frame({"type": "start-step"})
             yield frame({"type": "data-run", "data": {"run_id": run_id}})
             yield frame({
                 "type": "data-conversation",
@@ -237,12 +239,12 @@ async def ui_chat(body: UIChatBody, request: Request) -> StreamingResponse:
                     yield frame({"type": "data-tool-call", "data": event})
                 elif kind == "tool_result":
                     yield frame({"type": "data-tool-result", "data": event})
-                    yield frame({"type": "finish-step"})
                 elif kind == "memory_proposal":
                     yield frame({"type": "data-memory-proposal", "data": event})
                 elif kind == "map_action":
                     yield frame({"type": "data-map-action", "data": event})
                 elif kind == "message":
+                    yield frame({"type": "finish-step"})
                     yield frame({"type": "text-start", "id": text_id})
                     yield frame({
                         "type": "text-delta", "id": text_id,
@@ -255,6 +257,7 @@ async def ui_chat(body: UIChatBody, request: Request) -> StreamingResponse:
                     })
                 elif kind == "error":
                     cancelled = event.get("code") == "run_cancelled"
+                    failed = not cancelled
                     yield frame({"type": "data-agent-error", "data": event})
                     if not cancelled:
                         yield frame({
@@ -266,7 +269,10 @@ async def ui_chat(body: UIChatBody, request: Request) -> StreamingResponse:
                     if cancelled:
                         yield frame({"type": "abort", "reason": "run_cancelled"})
                     else:
-                        yield frame({"type": "finish"})
+                        yield frame({
+                            "type": "finish",
+                            "finishReason": "error" if failed else "stop",
+                        })
                     yield "data: [DONE]\n\n"
                     break
         finally:
