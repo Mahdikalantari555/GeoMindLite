@@ -118,7 +118,6 @@ export function SkillsView() {
     const firstLayer = layers[0]?.id ?? "";
     const red = layers.find((layer) => layer.band.toLowerCase().includes("red"))?.id ?? firstLayer;
     const nir = layers.find((layer) => /nir|near.?infrared/i.test(layer.band))?.id ?? firstLayer;
-    const blue = layers.find((layer) => layer.band.toLowerCase().includes("blue"))?.id ?? firstLayer;
     switch (action) {
       case "statistics":
         return { action, params: { layer_ids: firstLayer ? [firstLayer] : [] } };
@@ -311,7 +310,7 @@ export function SkillsView() {
         {step.action === "calculate_index" && (
           <div className="grid grid-cols-2 gap-2">
             <label className="text-[10px] text-neutral-400">Index
-              <select value={textParam(params.index) || "ndvi"} onChange={(event) => setParam(index, "index", event.target.value)} className="mt-1 block w-full rounded border border-neutral-700 bg-neutral-950 p-2 text-xs">
+              <select aria-label="Index" value={textParam(params.index) || "ndvi"} onChange={(event) => setParam(index, "index", event.target.value)} className="mt-1 block w-full rounded border border-neutral-700 bg-neutral-950 p-2 text-xs">
                 {["ndvi", "savi", "evi"].map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}
               </select>
             </label>
@@ -325,7 +324,7 @@ export function SkillsView() {
             ))}
             {params.index === "savi" && (
               <label className="text-[10px] text-neutral-400">Soil factor
-                <Input type="number" min="0" max="1" step="0.05" value={String(numberParam(params.soil_factor, 0.5))} onChange={(value) => setParam(index, "soil_factor", Number(value))} />
+                <input aria-label="Soil factor" type="number" min="0" max="1" step="0.05" value={String(numberParam(params.soil_factor, 0.5))} onChange={(event) => setParam(index, "soil_factor", Number(event.target.value))} className="mt-1 block w-full rounded border border-neutral-700 bg-neutral-950 p-2 text-xs" />
               </label>
             )}
           </div>
