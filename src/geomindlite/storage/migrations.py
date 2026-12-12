@@ -293,6 +293,27 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ON skill_run(skill_id, created_at DESC)",
         ),
     ),
+    Migration(
+        version=7,
+        statements=(
+            """
+            CREATE TABLE IF NOT EXISTS background_job (
+                job_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('pending','running','succeeded','failed','cancelled')),
+                progress REAL NOT NULL DEFAULT 0,
+                stage TEXT,
+                result TEXT,
+                error_code TEXT,
+                correlation_id TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_background_job_created ON background_job(created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_background_job_status ON background_job(status, updated_at DESC)",
+        ),
+    ),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version if MIGRATIONS else 0

@@ -82,7 +82,7 @@ async def skill_run(skill_id: str, request: Request):
         handle.set_progress(1.0, "complete")
         return result
 
-    job_id = state.jobs.submit("user-skill", run)
+    job_id = await state.jobs.submit("user-skill", run)
     return {"job_id": job_id, "run_id": run_id}
 
 

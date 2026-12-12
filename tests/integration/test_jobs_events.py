@@ -65,7 +65,7 @@ async def test_job_lifecycle_and_result_redaction_on_sse(app):
                 await asyncio.sleep(0.15)
                 return {"typed": "result"}
 
-            job_id = core.jobs.submit("probe", work)
+            job_id = await core.jobs.submit("probe", work)
             await asyncio.wait_for(got_done.wait(), timeout=5)
 
             text = b"".join(frames).decode()
@@ -98,7 +98,7 @@ async def test_failed_job_hides_exception_text(app, client):
     async def boom(handle):
         raise RuntimeError("secret internals leaked /home/x/y")
 
-    job_id = core.jobs.submit("boom", boom)
+    job_id = await core.jobs.submit("boom", boom)
     for _ in range(50):
         body = core.jobs.get(job_id)
         if body and body["status"] == "failed":
@@ -128,10 +128,10 @@ async def test_registry_evicts_oldest_terminal_only(app):
     async def slow(handle):
         await asyncio.sleep(10)
 
-    done_ids = [registry.submit("t", instant) for _ in range(3)]
-    running_id = registry.submit("slow", slow)
+    done_ids = [await registry.submit("t", instant) for _ in range(3)]
+    running_id = await registry.submit("slow", slow)
     await asyncio.sleep(0.05)  # let instant jobs reach terminal state
-    extra_id = registry.submit("t", instant)  # forces eviction of oldest
+    extra_id = await registry.submit("t", instant)  # forces eviction of oldest
 
     assert registry.get(done_ids[0]) is None, "oldest terminal evicted"
     assert registry.get(done_ids[1]) is not None
@@ -154,10 +154,56 @@ async def test_geolite_error_code_surfaces(app):
     async def fail(handle):
         raise GeoLiteError("ingest_bad_format", "bad format", http_status=400)
 
-    job_id = registry.submit("f", fail)
+    job_id = await registry.submit("f", fail)
     for _ in range(50):
         body = registry.get(job_id)
         if body and body["status"] == "failed":
             break
         await asyncio.sleep(0.02)
     assert body["error_code"] == "ingest_bad_format"
+
+
+async def test_job_history_survives_registry_restart(app):
+    from geomindlite.server.jobs import JobRegistry
+
+    core = app.state.core
+    workspace = await core.ensure_workspace()
+
+    async def work(handle):
+        handle.set_progress(0.75, stage="persisted-stage")
+        return {"answer": 42}
+
+    job_id = await core.jobs.submit("durable-probe", work)
+    for _ in range(100):
+        body = core.jobs.get(job_id)
+        if body and body["status"] == "succeeded":
+            break
+        await asyncio.sleep(0.02)
+    assert body["result"] == {"answer": 42}
+
+    restored = JobRegistry(EventBus())
+    await restored.configure(workspace.db)
+    recovered = restored.get(job_id)
+    assert recovered is not None
+    assert recovered["status"] == "succeeded"
+    assert recovered["result"] == {"answer": 42}
+    assert recovered["stage"] == "persisted-stage"
+
+
+async def test_restart_marks_orphaned_jobs_interrupted(app):
+    from geomindlite.server.jobs import JobRegistry
+
+    core = app.state.core
+    workspace = await core.ensure_workspace()
+    timestamp = 1234567890.0
+    await core.write(lambda conn: conn.execute(
+        "INSERT INTO background_job (job_id,kind,status,progress,correlation_id,created_at,updated_at) "
+        "VALUES ('orphaned','probe','running',0.4,'cid',?,?)",
+        (timestamp, timestamp),
+    ))
+    restored = JobRegistry(EventBus())
+    await restored.configure(workspace.db)
+    recovered = restored.get("orphaned")
+    assert recovered is not None
+    assert recovered["status"] == "failed"
+    assert recovered["error_code"] == "job_interrupted"

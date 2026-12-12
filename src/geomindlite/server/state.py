@@ -67,6 +67,7 @@ class AppState:
     async def install_workspace(self, workspace: Workspace) -> None:
         async with self._write_lock:
             self.workspace = workspace
+        await self.jobs.configure(workspace.db)
 
     async def ensure_workspace(self) -> Workspace:
         """Open the workspace on first use (env-configured path)."""
@@ -80,6 +81,7 @@ class AppState:
                 raise RuntimeError("no workspace configured")
             workspace = await to_thread.run_sync(open_workspace, root)
             self.workspace = workspace
+            await self.jobs.configure(workspace.db)
             log.info("workspace opened: %s", workspace.root)
             return workspace
 

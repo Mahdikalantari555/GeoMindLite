@@ -30,8 +30,10 @@ def test_fresh_database_applies_all_migrations(tmp_path: Path) -> None:
         "SELECT value FROM geomindlite_meta WHERE key='schema_version'"
     ).fetchone()
     assert row[0] == str(SCHEMA_VERSION)
-    # settings table exists and is usable
+    # Settings and durable background jobs are available on fresh workspaces.
     conn.execute("INSERT INTO settings (key, value) VALUES ('a', 'b')")
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(background_job)")}
+    assert {"job_id", "status", "result", "created_at", "updated_at"} <= columns
 
 
 def test_reopen_is_idempotent(tmp_path: Path) -> None:

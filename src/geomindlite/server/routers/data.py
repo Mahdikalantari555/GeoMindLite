@@ -122,7 +122,7 @@ async def download(body: DownloadBody, request: Request) -> dict[str, Any]:
             "reused": registration.reused,
         }
 
-    return {"job_id": state.jobs.submit("scene-download", run)}
+    return {"job_id": await state.jobs.submit("scene-download", run)}
 
 
 @router.get("/scenes")

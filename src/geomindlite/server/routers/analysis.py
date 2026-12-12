@@ -98,7 +98,7 @@ async def statistics(body: StatisticsBody, request: Request):
         handle.set_progress(1.0, "complete")
         return result
 
-    return {"job_id": state.jobs.submit("layer-statistics", run)}
+    return {"job_id": await state.jobs.submit("layer-statistics", run)}
 
 
 @router.post("/analysis/time-series", status_code=202)
@@ -115,7 +115,7 @@ async def time_series(body: TimeSeriesBody, request: Request):
         handle.set_progress(1.0, "complete")
         return result
 
-    return {"job_id": state.jobs.submit("layer-time-series", run)}
+    return {"job_id": await state.jobs.submit("layer-time-series", run)}
 
 
 @router.post("/analysis/index", status_code=202)
@@ -133,7 +133,7 @@ async def index(body: IndexBody, request: Request):
         handle.set_progress(1.0, "complete")
         return result
 
-    return {"job_id": state.jobs.submit("raster-index", run)}
+    return {"job_id": await state.jobs.submit("raster-index", run)}
 
 
 @router.get("/analysis/runs")

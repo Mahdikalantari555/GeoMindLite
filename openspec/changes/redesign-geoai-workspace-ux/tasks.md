@@ -9,8 +9,8 @@
 - [ ] 0.4 Inspect all JobRegistry submit call sites and define migration/retention compatibility against the current workspace fixture.
 
 ## 1. Durable Agent runs and jobs
-- [ ] 1.1 Add append-only SQLite migration for durable Agent run metadata and ordered run events; define indexes, retention and foreign keys.
-- [ ] 1.2 Persist job records and terminal results/references through the existing single-writer storage facade.
+- [x] 1.1 Add append-only SQLite migration for durable background-job records and indexes; Agent run/event tables remain outstanding.
+- [x] 1.2 Persist job records and bounded terminal results through the existing single-writer storage facade.
 - [ ] 1.3 Refactor Agent execution ownership so HTTP client disconnect does not cancel the run.
 - [ ] 1.4 Add run list/detail/cancel and event replay endpoints with workspace-scoped validation and bounded pagination.
 - [ ] 1.5 Add monotonically increasing event sequence IDs; persist before broadcast and replay before switching to live events.

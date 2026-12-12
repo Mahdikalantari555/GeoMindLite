@@ -1,14 +1,13 @@
-"""Background job registry (gateway-core spec).
+"""Persistent background job registry.
 
-202 {job_id} → GET /jobs/{id}; SSE carries only id/status/progress/error_code.
-Bounded registry: full ⇒ evict oldest TERMINAL job, never a running one
-(audit G-030). Progress mutation is synchronized (G-029); terminal failure
-exposes a stable code + correlation id, raw exception text stays in logs.
+Job state is committed to the workspace database before it is broadcast.
+Pending/running jobs are reconciled as interrupted on process restart.
 """
-
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import json
 import logging
 import threading
 import time
@@ -18,18 +17,20 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from anyio import to_thread
+
 from geomindlite.errors import GeoLiteError
 from geomindlite.server.events import EventBus
+from geomindlite.storage.database import Database
 
 log = logging.getLogger("geomindlite.jobs")
-
 _DEFAULT_BOUND = 1000
+_RESULT_LIMIT = 8 * 1024 * 1024
 
 
 @dataclass
 class JobHandle:
-    """Given to job workers for progress/stage reporting (thread-safe)."""
-
+    """Thread-safe progress reporter supplied to a job worker."""
     job_id: str
     _set: Callable[..., None]
 
@@ -41,7 +42,7 @@ class JobHandle:
 class Job:
     job_id: str
     kind: str
-    status: str = "pending"  # pending|running|succeeded|failed|cancelled
+    status: str = "pending"
     progress: float = 0.0
     stage: str | None = None
     result: Any = None
@@ -50,6 +51,7 @@ class Job:
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     task: asyncio.Task[None] | None = field(default=None, repr=False)
+    pending_updates: list[concurrent.futures.Future] = field(default_factory=list, repr=False)
 
     TERMINAL = ("succeeded", "failed", "cancelled")
 
@@ -58,31 +60,21 @@ class Job:
         return self.status in self.TERMINAL
 
     def public(self, include_result: bool) -> dict[str, Any]:
-        payload: dict[str, Any] = {
-            "job_id": self.job_id,
-            "kind": self.kind,
-            "status": self.status,
-            "progress": round(self.progress, 4),
-            "stage": self.stage,
-            "error_code": self.error_code,
-            "correlation_id": self.correlation_id,
-            "created_at": self.created_at,
-            "updated_at": self.updated_at,
+        value: dict[str, Any] = {
+            "job_id": self.job_id, "kind": self.kind, "status": self.status,
+            "progress": round(self.progress, 4), "stage": self.stage,
+            "error_code": self.error_code, "correlation_id": self.correlation_id,
+            "created_at": self.created_at, "updated_at": self.updated_at,
         }
         if include_result and self.is_terminal:
-            payload["result"] = self.result
-        return payload
+            value["result"] = self.result
+        return value
 
     def event(self) -> dict[str, Any]:
-        """SSE-safe projection: no result payload, no exception text."""
         return {
-            "type": "job",
-            "job_id": self.job_id,
-            "kind": self.kind,
-            "status": self.status,
-            "progress": round(self.progress, 4),
-            "stage": self.stage,
-            "error_code": self.error_code,
+            "type": "job", "job_id": self.job_id, "kind": self.kind,
+            "status": self.status, "progress": round(self.progress, 4),
+            "stage": self.stage, "error_code": self.error_code,
         }
 
 
@@ -92,68 +84,138 @@ class JobRegistry:
         self._bound = bound
         self._jobs: OrderedDict[str, Job] = OrderedDict()
         self._lock = threading.Lock()
+        self._db: Database | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
 
-    # -- submission -------------------------------------------------------
+    async def configure(self, db: Database) -> None:
+        """Restore bounded history and mark orphaned work as interrupted."""
+        self._db = db
+        self._loop = asyncio.get_running_loop()
+        rows = await to_thread.run_sync(lambda: db.read(lambda conn: [
+            dict(row) for row in conn.execute(
+                "SELECT * FROM background_job ORDER BY created_at DESC LIMIT ?",
+                (self._bound,),
+            ).fetchall()
+        ]))
+        now = time.time()
+        orphaned = [r["job_id"] for r in rows if r["status"] in ("pending", "running")]
+        if orphaned:
+            await to_thread.run_sync(lambda: db.write(lambda conn: conn.executemany(
+                "UPDATE background_job SET status='failed', stage='interrupted', "
+                "error_code='job_interrupted', updated_at=? WHERE job_id=?",
+                [(now, job_id) for job_id in orphaned],
+            )))
+        restored: OrderedDict[str, Job] = OrderedDict()
+        for row in reversed(rows):
+            interrupted = row["job_id"] in orphaned
+            try:
+                result = json.loads(row["result"]) if row["result"] is not None else None
+            except json.JSONDecodeError:
+                result, interrupted = None, True
+            restored[row["job_id"]] = Job(
+                job_id=row["job_id"], kind=row["kind"],
+                status="failed" if interrupted else row["status"],
+                progress=float(row["progress"]),
+                stage="interrupted" if interrupted else row["stage"],
+                result=result,
+                error_code="job_interrupted" if interrupted else row["error_code"],
+                correlation_id=row["correlation_id"],
+                created_at=float(row["created_at"]),
+                updated_at=now if interrupted else float(row["updated_at"]),
+            )
+        with self._lock:
+            self._jobs = restored
 
-    def submit(
-        self, kind: str, fn: Callable[[JobHandle], Awaitable[Any]]
-    ) -> str:
+    async def submit(self, kind: str, fn: Callable[[JobHandle], Awaitable[Any]]) -> str:
         job = Job(job_id=uuid.uuid4().hex[:16], kind=kind)
         with self._lock:
             self._evict_locked()
             self._jobs[job.job_id] = job
-
-        async def runner() -> None:
-            await self._run(job, fn)
-
-        job.task = asyncio.get_running_loop().create_task(runner())
+        await self._persist(job)
+        loop = asyncio.get_running_loop()
+        self._loop = loop
+        job.task = loop.create_task(self._run(job, fn))
         self._publish(job)
         return job.job_id
 
     async def _run(self, job: Job, fn: Callable[[JobHandle], Awaitable[Any]]) -> None:
-        handle = JobHandle(
-            job.job_id,
-            lambda **fields: self._update(job, **fields),
-        )
-        self._update(job, status="running")
+        handle = JobHandle(job.job_id, lambda **fields: self._schedule_update(job, **fields))
+        await self._update(job, status="running")
         try:
             result = await fn(handle)
         except asyncio.CancelledError:
-            self._update(job, status="cancelled")
+            await self._flush_updates(job)
+            await self._update(job, status="cancelled", stage="cancelled")
             raise
         except GeoLiteError as exc:
+            await self._flush_updates(job)
             log.info("job %s failed: %s [cid=%s]", job.job_id, exc.message, job.correlation_id)
-            self._update(job, status="failed", error_code=exc.code)
-        except Exception as exc:  # noqa: BLE001 — stable code to clients (G/S redaction)
-            log.error(
-                "job %s crashed [cid=%s]", job.job_id, job.correlation_id,
-                exc_info=exc,
-            )
-            self._update(job, status="failed", error_code="job_failed")
+            await self._update(job, status="failed", error_code=exc.code)
+        except Exception as exc:  # noqa: BLE001 — redact raw details from clients
+            await self._flush_updates(job)
+            log.error("job %s crashed [cid=%s]", job.job_id, job.correlation_id, exc_info=exc)
+            await self._update(job, status="failed", error_code="job_failed")
         else:
-            self._update(job, status="succeeded", progress=1.0, result=result)
+            await self._flush_updates(job)
+            await self._update(job, status="succeeded", progress=1.0, result=result)
 
-    # -- state ------------------------------------------------------------
+    def _schedule_update(self, job: Job, **fields: Any) -> None:
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        future = asyncio.run_coroutine_threadsafe(self._update(job, **fields), loop)
+        with self._lock:
+            job.pending_updates.append(future)
 
-    def _update(self, job: Job, **fields: Any) -> None:
+    async def _flush_updates(self, job: Job) -> None:
+        with self._lock:
+            pending, job.pending_updates = job.pending_updates, []
+        if pending:
+            await asyncio.gather(
+                *(asyncio.wrap_future(item) for item in pending),
+                return_exceptions=False,
+            )
+
+    async def _update(self, job: Job, **fields: Any) -> None:
         with self._lock:
             for key, value in fields.items():
                 setattr(job, key, value)
             job.updated_at = time.time()
+        await self._persist(job)
         self._publish(job)
+
+    async def _persist(self, job: Job) -> None:
+        if self._db is None:
+            return
+        result_json = None
+        if job.is_terminal and job.result is not None:
+            result_json = json.dumps(job.result, ensure_ascii=False, separators=(",", ":"), default=str)
+            if len(result_json.encode("utf-8")) > _RESULT_LIMIT:
+                result_json = json.dumps({"error_code": "job_result_too_large"})
+                job.error_code = job.error_code or "job_result_too_large"
+        values = (
+            job.job_id, job.kind, job.status, job.progress, job.stage, result_json,
+            job.error_code, job.correlation_id, job.created_at, job.updated_at,
+        )
+        db = self._db
+        await to_thread.run_sync(lambda: db.write(lambda conn: conn.execute(
+            """INSERT INTO background_job
+            (job_id,kind,status,progress,stage,result,error_code,correlation_id,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(job_id) DO UPDATE SET
+              status=excluded.status, progress=excluded.progress, stage=excluded.stage,
+              result=excluded.result, error_code=excluded.error_code, updated_at=excluded.updated_at""",
+            values,
+        )))
 
     def _publish(self, job: Job) -> None:
         self._bus.publish(job.event())
 
     def _evict_locked(self) -> None:
-        """Evict at most ONE oldest terminal job (keeps registry ≤ bound
-        after the pending insert; running jobs are never evicted)."""
         for job_id, job in self._jobs.items():
             if job.is_terminal:
                 del self._jobs[job_id]
                 return
-
-    # -- queries ----------------------------------------------------------
 
     def get(self, job_id: str, *, include_result: bool = True) -> dict[str, Any] | None:
         with self._lock:
@@ -166,7 +228,6 @@ class JobRegistry:
         return [job.public(include_result=False) for job in jobs]
 
     async def shutdown(self, timeout: float = 5.0) -> None:
-        """Cancel running jobs at app shutdown (best-effort)."""
         with self._lock:
             tasks = [j.task for j in self._jobs.values() if j.task and not j.is_terminal]
         for task in tasks:
