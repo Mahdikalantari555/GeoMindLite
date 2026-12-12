@@ -13,6 +13,7 @@ from geomindlite.server.app import create_app
 def app(tmp_path, monkeypatch):
     monkeypatch.delenv("GEOMINDLITE_API_TOKEN", raising=False)
     monkeypatch.delenv("GEOMINDLITE_WORKSPACE", raising=False)
+    monkeypatch.setenv("GEOMINDLITE_PROJECT", str(tmp_path / "default-project"))
     return create_app()
 
 
