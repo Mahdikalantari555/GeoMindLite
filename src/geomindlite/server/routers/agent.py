@@ -344,9 +344,13 @@ async def reject_memory_proposal(proposal_id: str, request: Request):
             "SELECT status FROM memory_proposal WHERE id=?", (proposal_id,)
         ).fetchone()
         if row is None:
-            raise GeoLiteError("proposal_not_found", "Memory proposal was not found.", http_status=404)
+            raise GeoLiteError(
+                "proposal_not_found", "Memory proposal was not found.", http_status=404
+            )
         if row["status"] != "pending":
-            raise GeoLiteError("proposal_resolved", "Memory proposal is already resolved.", http_status=409)
+            raise GeoLiteError(
+                "proposal_resolved", "Memory proposal is already resolved.", http_status=409
+            )
         conn.execute(
             "UPDATE memory_proposal SET status='rejected',resolved_at=? WHERE id=?",
             (time.time(), proposal_id),
