@@ -294,3 +294,53 @@ jobs:
           name: geomindlite-linux-tar-gz
           path: dist/packages/GeoMindLite-linux-x86_64.tar.gz
           if-no-files-found: error
+
+  openspec-validation:
+    name: OpenSpec change validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install pinned OpenSpec CLI
+        run: npm install --global @fission-ai/openspec@1.16.1
+      - name: Validate workspace UX change
+        run: openspec validate redesign-geoai-workspace-ux --strict
+
+  baseline:
+    name: Base-branch regression baseline
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          submodules: recursive
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            uv.lock
+            pyproject.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install base backend dependencies
+        run: uv sync --group dev
+      - name: Base Python lint and tests
+        run: |
+          uv run ruff check src tests
+          uv run pytest
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1"
+      - name: Install base frontend dependencies
+        working-directory: web
+        run: bun install --frozen-lockfile
+      - name: Base frontend typecheck, tests and build
+        working-directory: web
+        run: |
+          bun run check
+          bun run test
+          bun run build
