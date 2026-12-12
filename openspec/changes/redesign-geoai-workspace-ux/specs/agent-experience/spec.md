@@ -4,7 +4,7 @@
 
 Define streaming, observable and recoverable Agent runs using Vercel AI SDK UI with the existing Python/FastAPI execution plane.
 
-## Requirements
+## ADDED Requirements
 
 ### Requirement: SDK-compatible streaming
 
