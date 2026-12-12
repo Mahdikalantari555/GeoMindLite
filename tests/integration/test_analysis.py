@@ -162,3 +162,27 @@ async def test_saved_skill_executes_against_real_analysis_services(app, client, 
     history = await client.get(f"/api/v1/skills/{skill['id']}/runs")
     assert history.status_code == 200
     assert history.json()["runs"][0]["status"] == "succeeded"
+
+
+async def test_layer_manager_metadata_bounds_rename_and_delete(app, client, tmp_path):
+    await seed_scene(app, client, tmp_path)
+    layers = (await client.get("/api/v1/layers")).json()["layers"]
+    layer = next(item for item in layers if item["band"] == "red")
+
+    bounds = await client.get(f"/api/v1/layers/{layer['id']}/bounds")
+    assert bounds.status_code == 200
+    west, south, east, north = bounds.json()["bounds"]
+    assert west < east and south < north
+    assert 14.9 < west < 15.1 and 45.0 < south < 45.2
+
+    renamed = await client.patch(
+        f"/api/v1/layers/{layer['id']}", json={"name": "Red reflectance"}
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "Red reflectance"
+    assert (await client.get("/api/v1/layers")).json()["layers"][0]["name"] != ""
+
+    deleted = await client.delete(f"/api/v1/layers/{layer['id']}")
+    assert deleted.status_code == 200
+    missing = await client.get(f"/api/v1/layers/{layer['id']}")
+    assert missing.status_code == 404

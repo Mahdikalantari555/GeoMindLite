@@ -1,5 +1,5 @@
 import maplibregl from "maplibre-gl";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { mapRequest } from "../lib/runtime";
 import { useStore } from "../lib/store";
@@ -14,6 +14,7 @@ export function MapCanvas(props: {
   onMapClick?: (lngLat: { lng: number; lat: number }) => void;
 }) {
   const { state, dispatch } = useStore();
+  const [mapLoaded, setMapLoaded] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const handleRef = useRef<MapHandle>({
@@ -81,6 +82,7 @@ export function MapCanvas(props: {
         source: "draw",
         paint: { "line-color": "#f59e0b", "line-width": 2, "line-dasharray": [2, 2] },
       });
+      setMapLoaded(true);
       props.onMapReady?.(handleRef.current);
     });
     map.on("click", (event) => {
@@ -158,6 +160,34 @@ export function MapCanvas(props: {
       }
     }
   }, [state.layers]);
+
+  // Persistent registered raster layers managed by the Layer Manager.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoaded) return;
+    for (const layer of map.getStyle().layers ?? []) {
+      if (layer.id.startsWith("managed-layer-")) map.removeLayer(layer.id);
+    }
+    for (const sourceId of Object.keys(map.getStyle().sources)) {
+      if (sourceId.startsWith("managed-layer-") && map.getSource(sourceId)) {
+        map.removeSource(sourceId);
+      }
+    }
+    for (const layerId of state.visibleLayerIds) {
+      const sourceId = `managed-layer-${layerId}`;
+      map.addSource(sourceId, {
+        type: "raster",
+        tiles: [api.layerTileUrl(layerId)],
+        tileSize: 256,
+      });
+      map.addLayer({
+        id: sourceId,
+        type: "raster",
+        source: sourceId,
+        paint: { "raster-opacity": 1 },
+      });
+    }
+  }, [state.visibleLayerIds, state.layerRevision, mapLoaded]);
 
   return (
     <div className="relative h-full w-full">

@@ -14,6 +14,9 @@ from geomindlite.analysis import (
     extract_time_series,
     get_layer,
     list_layers,
+    layer_bounds,
+    rename_layer,
+    delete_layer,
     multi_layer_statistics,
     update_layer_style,
 )
@@ -58,6 +61,11 @@ class IndexBody(BaseModel):
     soil_factor: float = Field(default=0.5, ge=0, le=1)
 
 
+class RenameLayerBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=120)
+
+
 class StyleBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     style: dict[str, Any]
@@ -76,6 +84,26 @@ async def layer_detail(layer_id: str, request: Request):
     if item is None:
         raise GeoLiteError("layer_not_found", "Layer was not found.", http_status=404)
     return item
+
+
+@router.patch("/layers/{layer_id}")
+async def rename_layer_route(layer_id: str, body: RenameLayerBody, request: Request):
+    state = _state(request)
+    return await to_thread.run_sync(
+        lambda: rename_layer(state.workspace, layer_id, body.name)
+    )
+
+
+@router.delete("/layers/{layer_id}")
+async def delete_layer_route(layer_id: str, request: Request):
+    state = _state(request)
+    return await to_thread.run_sync(lambda: delete_layer(state.workspace, layer_id))
+
+
+@router.get("/layers/{layer_id}/bounds")
+async def layer_bounds_route(layer_id: str, request: Request):
+    state = _state(request)
+    return await to_thread.run_sync(lambda: layer_bounds(state.workspace, layer_id))
 
 
 @router.patch("/layers/{layer_id}/style")

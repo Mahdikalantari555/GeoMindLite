@@ -13,7 +13,7 @@ import numpy as np
 import rasterio
 from pyproj import Transformer
 from rasterio.mask import mask as raster_mask
-from rasterio.warp import transform_geom
+from rasterio.warp import transform_bounds, transform_geom
 
 from geomindlite.errors import GeoLiteError
 
@@ -147,6 +147,40 @@ def _layer(workspace: Any, layer_id: str) -> dict[str, Any]:
     if item is None:
         raise GeoLiteError("layer_not_found", f"Layer {layer_id} was not found.", http_status=404)
     return item
+
+
+def rename_layer(workspace: Any, layer_id: str, name: str) -> dict[str, Any]:
+    clean = name.strip()
+    if not clean or len(clean) > 120:
+        raise GeoLiteError("invalid_layer_name", "Layer name must be 1–120 characters.", http_status=400)
+
+    def persist(conn: Any) -> None:
+        cursor = conn.execute("UPDATE layer SET name=? WHERE id=?", (clean, layer_id))
+        if cursor.rowcount == 0:
+            raise GeoLiteError("layer_not_found", "Layer was not found.", http_status=404)
+
+    workspace.db.write(persist)
+    return {"id": layer_id, "name": clean}
+
+
+def delete_layer(workspace: Any, layer_id: str) -> dict[str, str]:
+    def persist(conn: Any) -> None:
+        cursor = conn.execute("DELETE FROM layer WHERE id=?", (layer_id,))
+        if cursor.rowcount == 0:
+            raise GeoLiteError("layer_not_found", "Layer was not found.", http_status=404)
+
+    workspace.db.write(persist)
+    return {"deleted": layer_id}
+
+
+def layer_bounds(workspace: Any, layer_id: str) -> dict[str, Any]:
+    layer = _layer(workspace, layer_id)
+    path = _safe_path(workspace, layer["source_path"])
+    with rasterio.open(path) as src:
+        if src.crs is None:
+            raise GeoLiteError("missing_crs", "Layer has no CRS.", http_status=422)
+        bounds = transform_bounds(src.crs, "EPSG:4326", *src.bounds, densify_pts=21)
+    return {"layer_id": layer_id, "bounds": list(bounds)}
 
 
 def _summary(values: np.ndarray) -> dict[str, Any]:

@@ -20,6 +20,8 @@ interface State {
   rois: Roi[];
   scenes: SceneRecord[];
   layers: LayerState[];
+  visibleLayerIds: string[];
+  layerRevision: number;
   drawPoints: [number, number][] | null; // drawing mode: collected lon/lat
   chatBusy: boolean;
   conversations: { id: string; title: string | null }[];
@@ -31,6 +33,10 @@ type Action =
   | { type: "rois"; rois: Roi[] }
   | { type: "scenes"; scenes: SceneRecord[] }
   | { type: "toggle-layer"; sceneRowId: string; label: string; bands: string }
+  | { type: "set-layer-visible"; layerId: string; visible: boolean }
+  | { type: "reorder-visible-layers"; ids: string[] }
+  | { type: "remove-visible-layer"; layerId: string }
+  | { type: "layer-style-updated" }
   | { type: "draw-start" }
   | { type: "draw-point"; point: [number, number] }
   | { type: "draw-cancel" }
@@ -43,6 +49,8 @@ const initial: State = {
   rois: [],
   scenes: [],
   layers: [],
+  visibleLayerIds: [],
+  layerRevision: 0,
   drawPoints: null,
   chatBusy: false,
   conversations: [],
@@ -66,6 +74,19 @@ function reducer(state: State, action: Action): State {
           : [...state.layers, { sceneRowId: action.sceneRowId, label: action.label, bands: action.bands }],
       };
     }
+    case "set-layer-visible":
+      return {
+        ...state,
+        visibleLayerIds: action.visible
+          ? [...state.visibleLayerIds.filter((id) => id !== action.layerId), action.layerId]
+          : state.visibleLayerIds.filter((id) => id !== action.layerId),
+      };
+    case "reorder-visible-layers":
+      return { ...state, visibleLayerIds: action.ids };
+    case "remove-visible-layer":
+      return { ...state, visibleLayerIds: state.visibleLayerIds.filter((id) => id !== action.layerId) };
+    case "layer-style-updated":
+      return { ...state, layerRevision: state.layerRevision + 1 };
     case "draw-start":
       return { ...state, drawPoints: [] };
     case "draw-point":
