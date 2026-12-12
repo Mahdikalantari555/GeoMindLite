@@ -30,9 +30,14 @@ _RESULT_LIMIT = 8 * 1024 * 1024
 
 @dataclass
 class JobHandle:
-    """Thread-safe progress reporter supplied to a job worker."""
+    """Thread-safe progress and cancellation interface supplied to a worker."""
     job_id: str
     _set: Callable[..., None]
+    _cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
+
+    def raise_if_cancelled(self) -> None:
+        if self._cancel_event.is_set():
+            raise asyncio.CancelledError()
 
     def set_progress(self, progress: float, stage: str | None = None) -> None:
         self._set(progress=progress, stage=stage)
@@ -43,6 +48,7 @@ class Job:
     job_id: str
     kind: str
     parent_run_id: str | None = None
+    cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
     status: str = "pending"
     progress: float = 0.0
     stage: str | None = None
@@ -176,7 +182,11 @@ class JobRegistry:
         return job.job_id
 
     async def _run(self, job: Job, fn: Callable[[JobHandle], Awaitable[Any]]) -> None:
-        handle = JobHandle(job.job_id, lambda **fields: self._schedule_update(job, **fields))
+        handle = JobHandle(
+            job.job_id,
+            lambda **fields: self._schedule_update(job, **fields),
+            job.cancel_event,
+        )
         try:
             await self._update(job, status="running")
             result = await fn(handle)
@@ -299,6 +309,7 @@ class JobRegistry:
             return None
         if terminal or task is None:
             return job.public(include_result=True)
+        job.cancel_event.set()
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         if not job.is_terminal:

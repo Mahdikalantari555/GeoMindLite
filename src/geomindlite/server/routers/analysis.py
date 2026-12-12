@@ -121,7 +121,10 @@ async def statistics(body: StatisticsBody, request: Request):
     async def run(handle):
         handle.set_progress(0.1, "statistics")
         result = await to_thread.run_sync(
-            lambda: multi_layer_statistics(state.workspace, body.layer_ids, body.roi_id)
+            lambda: multi_layer_statistics(
+                state.workspace, body.layer_ids, body.roi_id,
+                cancel_check=handle.raise_if_cancelled,
+            )
         )
         handle.set_progress(1.0, "complete")
         return result
@@ -137,7 +140,8 @@ async def time_series(body: TimeSeriesBody, request: Request):
         handle.set_progress(0.1, "sampling")
         result = await to_thread.run_sync(
             lambda: extract_time_series(
-                state.workspace, body.layer_ids, point=body.point, roi_id=body.roi_id
+                state.workspace, body.layer_ids, point=body.point, roi_id=body.roi_id,
+                cancel_check=handle.raise_if_cancelled,
             )
         )
         handle.set_progress(1.0, "complete")
@@ -156,6 +160,7 @@ async def index(body: IndexBody, request: Request):
             lambda: calculate_index(
                 state.workspace, body.index, body.red_layer_id, body.nir_layer_id,
                 body.blue_layer_id, body.soil_factor,
+                cancel_check=handle.raise_if_cancelled,
             )
         )
         handle.set_progress(1.0, "complete")

@@ -255,6 +255,10 @@ async def test_job_parent_run_link_survives_registry_restart(app, tmp_path):
 
 
 async def test_cancelling_agent_run_cancels_linked_child_jobs(app, client, tmp_path):
+    import threading
+    import time
+
+    from anyio import to_thread
     from geomindlite.workspace import create_workspace
 
     core = app.state.core
@@ -278,13 +282,30 @@ async def test_cancelling_agent_run_cancels_linked_child_jobs(app, client, tmp_p
     async def wait_forever(handle):
         await asyncio.Event().wait()
 
+    started = threading.Event()
+    finished = threading.Event()
+
+    async def child_cpu_work(handle):
+        def calculate():
+            started.set()
+            try:
+                while True:
+                    handle.raise_if_cancelled()
+                    time.sleep(0.005)
+            finally:
+                finished.set()
+
+        await to_thread.run_sync(calculate)
+
     await core.jobs.submit("agent-run", wait_forever, job_id=run_id)
     child_id = await core.jobs.submit(
-        "agent-layer-statistics", wait_forever, parent_run_id=run_id
+        "agent-layer-statistics", child_cpu_work, parent_run_id=run_id
     )
+    assert await asyncio.to_thread(started.wait, 1)
     response = await client.post(f"/api/v1/agent/runs/{run_id}/cancel")
     assert response.status_code == 200
     assert response.json()["status"] == "cancelled"
+    assert await asyncio.to_thread(finished.wait, 1)
     child = core.jobs.get(child_id)
     assert child is not None
     assert child["status"] == "cancelled"

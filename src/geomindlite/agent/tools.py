@@ -347,7 +347,10 @@ async def tool_layer_statistics(ctx: AgentContext, args: dict) -> Any:
     async def run(handle):
         handle.set_progress(0.1, "statistics")
         result = await to_thread.run_sync(
-            lambda: multi_layer_statistics(ctx.workspace, layer_ids, args.get("roi_id"))
+            lambda: multi_layer_statistics(
+                ctx.workspace, layer_ids, args.get("roi_id"),
+                cancel_check=handle.raise_if_cancelled,
+            )
         )
         handle.set_progress(1.0, "complete")
         return result
@@ -367,7 +370,8 @@ async def tool_time_series(ctx: AgentContext, args: dict) -> Any:
         handle.set_progress(0.1, "sampling")
         result = await to_thread.run_sync(
             lambda: extract_time_series(
-                ctx.workspace, layer_ids, point=args.get("point"), roi_id=args.get("roi_id")
+                ctx.workspace, layer_ids, point=args.get("point"), roi_id=args.get("roi_id"),
+                cancel_check=handle.raise_if_cancelled,
             )
         )
         handle.set_progress(1.0, "complete")
@@ -387,6 +391,7 @@ async def tool_calculate_index(ctx: AgentContext, args: dict) -> Any:
                 ctx.workspace, str(args.get("index", "")),
                 str(args.get("red_layer_id", "")), str(args.get("nir_layer_id", "")),
                 args.get("blue_layer_id"), args.get("soil_factor", 0.5),
+                cancel_check=handle.raise_if_cancelled,
             )
         )
         handle.set_progress(1.0, "complete")
