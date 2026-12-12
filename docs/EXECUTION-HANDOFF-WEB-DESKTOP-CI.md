@@ -80,3 +80,12 @@ Then inspect the latest Actions run before further edits. Never infer a clean lo
 - Ubuntu 24.04 installs libfuse2t64 and squashfs-tools; APPIMAGE_EXTRACT_AND_RUN=1 avoids requiring linuxdeploy FUSE mounting.
 - CI inspects the AppImage and embedded SquashFS payload for the application and sidecar, then uploads geomindlite-linux-appimage.
 - This is pending CI verification. Fedora launch, WebKitGTK compatibility, native dialogs and real-data use still require a Fedora host.
+
+
+## Delivery scope decision (2026-12-12)
+
+Desktop delivery is deferred by project decision. The CI desktop job is intentionally disabled; web/backend CI remains active and is the current delivery gate. Do not attempt AppImage/DEB packaging or claim native desktop readiness until desktop work is explicitly resumed.
+
+- Verified web scope: Python tests/lint, TypeScript/Vitest/Vite build and mocked Playwright workflows.
+- Desktop status: Tauri shell, sidecar and packaging remain unverified as an installable user experience. The latest AppImage/AppDir packaging attempts failed; no usable desktop artifact was produced.
+- Resume criteria: inspect the actual Tauri/linuxdeploy output layout, then separately validate a native Linux package on a desktop-capable runner and test launch on Fedora.
