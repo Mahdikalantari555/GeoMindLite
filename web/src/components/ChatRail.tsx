@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, streamChat } from "../lib/api";
+import { api, streamAgentRunEvents, streamChat } from "../lib/api";
 import { useStore } from "../lib/store";
 import { Badge, Button, Spinner } from "./ui";
 import type { MapHandle } from "./MapCanvas";
@@ -68,7 +68,7 @@ export function ChatRail(props: { map: MapHandle | null }) {
             return next;
           });
         };
-        await streamAgentRunEvents(run.run_id, 0, (raw) => {
+        await streamAgentRunEvents(run.run_id, 0, (raw: unknown) => {
           const event = raw as import("../lib/types").AgentEvent;
           if (event.type === "status") update((message) => ({ ...message, stage: event.stage, activity: [...(message.activity ?? []), { id: `restore-stage-${message.activity?.length ?? 0}`, label: event.stage.replaceAll("_", " "), status: "completed", startedAt: Date.now(), finishedAt: Date.now() }] }));
           if (event.type === "tool_call") update((message) => ({ ...message, stage: `Running ${event.name}`, activity: [...(message.activity ?? []), { id: `restore-tool-${message.activity?.length ?? 0}`, label: event.name, status: "running", startedAt: Date.now() }] }));
