@@ -360,5 +360,6 @@ async def test_pending_job_cancel_before_task_start_is_terminal_and_sticky():
     async def must_not_run(handle):
         raise AssertionError("cancelled job worker must not execute")
 
-    await registry._run(job, must_not_run)
+    with pytest.raises(asyncio.CancelledError):
+        await registry._run(job, must_not_run)
     assert registry.get(job.job_id)["status"] == "cancelled"
