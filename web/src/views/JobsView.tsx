@@ -20,9 +20,9 @@ export function JobsView() {
 
   async function reload() {
     try {
-      const [nextJobs, nextRuns] = await Promise.all([api.listJobs(100), api.listAgentRuns(100)]);
+      const [nextJobs, runResult] = await Promise.all([api.listJobs(100), api.listAgentRuns(100)]);
       setJobs(nextJobs);
-      setRuns(nextRuns);
+      setRuns(runResult.runs);
       setError(null);
     } catch (cause) {
       setError(errorText(cause));
