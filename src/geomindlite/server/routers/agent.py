@@ -187,13 +187,30 @@ async def _start_agent_run(
         status = "failed" if failed else "completed"
         return {"run_id": run_id, "status": status}
 
+    submission = asyncio.create_task(
+        state.jobs.submit("agent-run", execute, job_id=run_id)
+    )
     try:
-        await state.jobs.submit("agent-run", execute, job_id=run_id)
+        await asyncio.shield(submission)
+    except asyncio.CancelledError:
+        # A disconnected HTTP client must not cancel durable run submission.
+        state.bus.unsubscribe(queue)
+        try:
+            await asyncio.shield(submission)
+        except Exception:
+            log.exception("agent run submission failed after client disconnect")
+            await state.write(lambda conn: conn.execute(
+                "UPDATE agent_run SET status='failed',error_code='run_submit_failed',updated_at=? "
+                "WHERE run_id=? AND status IN ('pending','running')",
+                (time.time(), run_id),
+            ))
+        raise
     except Exception:
         state.bus.unsubscribe(queue)
         await state.write(lambda conn: conn.execute(
             "UPDATE agent_run SET status='failed',error_code='run_submit_failed',updated_at=? "
-            "WHERE run_id=?", (time.time(), run_id),
+            "WHERE run_id=? AND status IN ('pending','running')",
+            (time.time(), run_id),
         ))
         raise
     return conversation_id, run_id, queue

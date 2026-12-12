@@ -283,6 +283,7 @@ async def _run_turn(
             )
 
     # Budget exhausted (iterations or tool calls): synthesize without tools.
+    await emit({"type": "status", "stage": "budget-exhausted"})
     await emit({"type": "status", "stage": "synthesizing"})
     messages.append(
         {"role": "user", "content": "Budget reached — summarize progress now."}
