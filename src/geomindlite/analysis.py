@@ -152,7 +152,9 @@ def _layer(workspace: Any, layer_id: str) -> dict[str, Any]:
 def rename_layer(workspace: Any, layer_id: str, name: str) -> dict[str, Any]:
     clean = name.strip()
     if not clean or len(clean) > 120:
-        raise GeoLiteError("invalid_layer_name", "Layer name must be 1–120 characters.", http_status=400)
+        raise GeoLiteError(
+            "invalid_layer_name", "Layer name must be 1–120 characters.", http_status=400
+        )
 
     def persist(conn: Any) -> None:
         cursor = conn.execute("UPDATE layer SET name=? WHERE id=?", (clean, layer_id))

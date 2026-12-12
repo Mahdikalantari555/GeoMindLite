@@ -11,13 +11,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from geomindlite.analysis import (
     calculate_index,
+    delete_layer,
     extract_time_series,
     get_layer,
-    list_layers,
     layer_bounds,
-    rename_layer,
-    delete_layer,
+    list_layers,
     multi_layer_statistics,
+    rename_layer,
     update_layer_style,
 )
 from geomindlite.errors import GeoLiteError
