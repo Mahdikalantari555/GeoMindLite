@@ -98,3 +98,16 @@ async def test_creating_an_optional_project_preserves_default_project(
     health = (await client.get("/api/health")).json()
     assert health["project"]["name"] == "named-project"
     assert health["project"]["is_default"] is False
+
+
+@pytest.mark.asyncio
+async def test_active_project_cannot_be_overwritten_during_switch(client, app):
+    active_root = app.state.core.workspace.root
+    response = await client.post(
+        "/api/v1/workspace",
+        json={"path": str(active_root), "overwrite_ok": True},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "project_already_active"
+    assert (active_root / state_module.DB_FILENAME).is_file()
