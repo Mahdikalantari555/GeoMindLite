@@ -224,7 +224,8 @@ async def replay_run_events(
                 payload.update({"run_id": run_id, "sequence": last})
                 yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
             replay_finished = bool(rows) and json.loads(rows[-1]["payload"]).get("type") == "done"
-            if replay_finished or run["status"] in ("completed", "failed", "cancelled", "interrupted"):
+            terminal = ("completed", "failed", "cancelled", "interrupted")
+            if replay_finished or run["status"] in terminal:
                 return
             while True:
                 item = await queue.get()

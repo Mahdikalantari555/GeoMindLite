@@ -322,7 +322,10 @@ async def test_agent_routes(app, client, tmp_path):
     assert run_detail.json()["status"] == "completed"
     replay = await client.get(f"/api/v1/agent/runs/{run_id}/events?after=0")
     assert replay.status_code == 200
-    replayed = [json.loads(line[6:]) for line in replay.text.splitlines() if line.startswith("data: ")]
+    replayed = [
+        json.loads(line[6:]) for line in replay.text.splitlines()
+        if line.startswith("data: ")
+    ]
     assert replayed and replayed[-1]["type"] == "done"
     assert [e["sequence"] for e in replayed] == sorted(e["sequence"] for e in replayed)
     task.cancel()
