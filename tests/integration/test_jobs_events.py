@@ -128,10 +128,17 @@ async def test_registry_evicts_oldest_terminal_only(app):
     async def slow(handle):
         await asyncio.sleep(10)
 
-    done_ids = [await registry.submit("t", instant) for _ in range(3)]
-    running_id = await registry.submit("slow", slow)
-    await asyncio.sleep(0.05)  # let instant jobs reach terminal state
-    extra_id = await registry.submit("t", instant)  # forces eviction of oldest
+    done_ids = [
+        await registry.submit("t", instant, job_id=f"done-{index}")
+        for index in range(3)
+    ]
+    running_id = await registry.submit("slow", slow, job_id="slow-job")
+    for _ in range(50):
+        if all(registry.get(job_id)["status"] == "succeeded" for job_id in done_ids):
+            break
+        await asyncio.sleep(0.02)
+    assert all(registry.get(job_id)["status"] == "succeeded" for job_id in done_ids)
+    extra_id = await registry.submit("t", instant, job_id="extra-job")  # force one eviction
 
     assert registry.get(done_ids[0]) is None, "oldest terminal evicted"
     assert registry.get(done_ids[1]) is not None, f"jobs after eviction: {registry.snapshot()}; IDs: {done_ids}"
