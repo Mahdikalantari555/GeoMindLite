@@ -61,7 +61,7 @@ async def create(body: CreateWorkspaceBody, request: Request) -> dict[str, Any]:
     if state.workspace is not None and target == state.workspace.root.resolve():
         raise GeoLiteError(
             "project_already_active",
-            "This Project is already active; choose a different directory to create another Project.",
+            "This Project is already active. Choose another directory to create a new Project.",
             http_status=409,
         )
     workspace = await to_thread.run_sync(
