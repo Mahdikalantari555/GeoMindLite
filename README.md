@@ -34,7 +34,7 @@ Under construction — spec-driven development in the open. See `openspec/` for 
 
 ## Verified CI evidence
 
-Verified run [48960252029](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48960252029) on the workspace feature PR:
+Verified PR run [48964958020](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48964958020) on the workspace feature PR:
 
 - Python/Ruff: **132 tests passed**; lint passed.
 - Frontend: TypeScript, **11 Vitest tests**, and production build passed.
