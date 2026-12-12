@@ -201,7 +201,8 @@ async def test_restart_marks_orphaned_jobs_interrupted(app, tmp_path):
     await core.install_workspace(workspace)
     timestamp = 1234567890.0
     await core.write(lambda conn: conn.execute(
-        "INSERT INTO background_job (job_id,kind,status,progress,correlation_id,created_at,updated_at) "
+        "INSERT INTO background_job "
+        "(job_id,kind,status,progress,correlation_id,created_at,updated_at) "
         "VALUES ('orphaned','probe','running',0.4,'cid',?,?)",
         (timestamp, timestamp),
     ))
