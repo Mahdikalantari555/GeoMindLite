@@ -194,7 +194,9 @@ class JobRegistry:
             job.cancel_event,
         )
         try:
+            handle.raise_if_cancelled()
             await self._update(job, status="running")
+            handle.raise_if_cancelled()
             result = await fn(handle)
         except asyncio.CancelledError:
             await self._flush_updates(job)
@@ -231,6 +233,9 @@ class JobRegistry:
 
     async def _update(self, job: Job, **fields: Any) -> None:
         async with self._update_lock:
+            with self._lock:
+                if job.is_terminal:
+                    return
             candidate = replace(job, pending_updates=[])
             for key, value in fields.items():
                 setattr(candidate, key, value)
@@ -313,9 +318,12 @@ class JobRegistry:
             terminal = job.is_terminal if job is not None else True
         if job is None:
             return None
-        if terminal or task is None:
+        if terminal:
             return job.public(include_result=True)
         job.cancel_event.set()
+        if task is None:
+            await self._update(job, status="cancelled", stage="cancelled")
+            return self.get(job_id)
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         if not job.is_terminal:

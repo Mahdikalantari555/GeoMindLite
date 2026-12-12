@@ -8,7 +8,7 @@ import json
 import pytest
 
 from geomindlite.server.events import EventBus
-from geomindlite.server.jobs import JobRegistry
+from geomindlite.server.jobs import Job, JobRegistry
 
 pytestmark = pytest.mark.asyncio
 
@@ -346,3 +346,19 @@ async def test_restart_expires_pending_operation_approvals(app, tmp_path):
         ).fetchone()["status"],
     ))
     assert rows == ("interrupted", "expired")
+
+
+async def test_pending_job_cancel_before_task_start_is_terminal_and_sticky():
+    registry = JobRegistry(EventBus())
+    job = Job(job_id="cancel-before-start", kind="test")
+    registry._jobs[job.job_id] = job
+
+    cancelled = await registry.cancel(job.job_id)
+    assert cancelled is not None
+    assert cancelled["status"] == "cancelled"
+
+    async def must_not_run(handle):
+        raise AssertionError("cancelled job worker must not execute")
+
+    await registry._run(job, must_not_run)
+    assert registry.get(job.job_id)["status"] == "cancelled"
