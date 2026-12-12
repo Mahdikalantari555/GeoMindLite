@@ -7,7 +7,7 @@ const png = Buffer.from(
 
 async function mockGateway(
   page: import("@playwright/test").Page,
-  options: { activeRun?: boolean; waitForCancel?: boolean } = {},
+  options: { activeRun?: boolean; waitForCancel?: boolean; rgbLayers?: boolean } = {},
 ) {
   let releaseCancellation: () => void = () => undefined;
   const cancellationRequested = new Promise<void>((resolve) => {
@@ -39,7 +39,7 @@ async function mockGateway(
       }},
     ]}});
     if (path === "/api/v1/data/scenes") return route.fulfill({ json: { scenes: [] }});
-    if (path === "/api/v1/layers" && method === "GET") return route.fulfill({ json: { layers: [
+    if (path === "/api/v1/layers" && method === "GET" && options.rgbLayers) return route.fulfill({ json: { layers: [
       { id: "layer-red", name: "Red source", kind: "raster", source_path: "red.tif", scene_row_id: "scene-row-1", band: "red", acquired_at: "2024-06-01", sensor: "landsat", crs: "EPSG:32639", width: 10, height: 10, dtype: "float32", nodata: null, metadata: {}, style: { renderer: "singleband", opacity: 1, palette: "grayscale" }},
       { id: "layer-green", name: "Green source", kind: "raster", source_path: "green.tif", scene_row_id: "scene-row-1", band: "green", acquired_at: "2024-06-01", sensor: "landsat", crs: "EPSG:32639", width: 10, height: 10, dtype: "float32", nodata: null, metadata: {}, style: { renderer: "singleband", opacity: 1, palette: "grayscale" }},
       { id: "layer-blue", name: "Blue source", kind: "raster", source_path: "blue.tif", scene_row_id: "scene-row-1", band: "blue", acquired_at: "2024-06-01", sensor: "landsat", crs: "EPSG:32639", width: 10, height: 10, dtype: "float32", nodata: null, metadata: {}, style: { renderer: "singleband", opacity: 1, palette: "grayscale" }},
@@ -322,7 +322,7 @@ test("Stop cancels a restored active Agent run through the backend", async ({ pa
 
 
 test("Layer Manager exposes validated RGB band assignment", async ({ page }) => {
-  const mock = await mockGateway(page);
+  const mock = await mockGateway(page, { rgbLayers: true });
   await page.goto("/");
   await page.getByRole("button", { name: "Layers" }).click();
   await expect(page.getByText("Layer Manager")).toBeVisible();
