@@ -176,10 +176,11 @@ async def _start_agent_run(
                 ).fetchall()
             ])
             for approval in pending:
-                changed = await state.write(lambda conn: conn.execute(
+                approval_id = approval["id"]
+                changed = await state.write(lambda conn, approval_id=approval_id: conn.execute(
                     "UPDATE agent_approval SET status='expired',resolved_at=? "
                     "WHERE id=? AND status='pending'",
-                    (time.time(), approval["id"]),
+                    (time.time(), approval_id),
                 ).rowcount)
                 if changed:
                     await persist_event({
