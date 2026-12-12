@@ -219,6 +219,9 @@ test("Acquisition search uses the explicitly selected AOI", async ({ page }) => 
   await page.getByRole("button", { name: "Data" }).click();
   await expect(page.getByRole("option", { name: "Field B" })).toBeAttached();
   await page.getByLabel("Selected AOI").selectOption("roi-2");
+  await expect(page.getByText("Effective query")).toBeVisible();
+  await expect(page.getByText("AOI: Field B")).toBeVisible();
+  await expect(page.getByText("Sensor: landsat")).toBeVisible();
   await page.getByRole("button", { name: "Search" }).click();
   await expect(page.getByText("LC08_FIELD_B_20240601")).toBeVisible();
 });

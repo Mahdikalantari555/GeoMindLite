@@ -182,6 +182,16 @@ export function AcquireView(props: { map: MapHandle | null }) {
             {searching ? <Spinner /> : "Search"}
           </Button>
         </div>
+        <div className="mt-3 rounded border border-neutral-800/70 bg-neutral-950/50 p-2">
+          <div className="mb-1 text-[10px] font-medium text-neutral-300">Effective query</div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-neutral-500">
+            <span>AOI: {state.rois.find((roi) => roi.id === selectedRoiId)?.name ?? "Not selected"}</span>
+            <span>Sensor: {sensor}</span>
+            <span>Dates: {dateFrom} → {dateTo}</span>
+            <span>Cloud cover: ≤ {maxCloudCover}%</span>
+          </div>
+          <p className="mt-1 text-[10px] text-neutral-600">Cloud cover is a local preview filter; the AOI, sensor and date range are sent to the catalog search.</p>
+        </div>
         {scenes.length > 0 && (
           <div className="mt-3 rounded border border-neutral-800 p-2">
             <div className="flex items-center justify-between text-xs">
