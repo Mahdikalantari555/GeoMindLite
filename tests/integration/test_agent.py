@@ -370,3 +370,72 @@ async def test_budget_exhaustion_graceful(app, tmp_path):
     kinds = [e["type"] for e in events]
     assert "budget-exhausted" in [e.get("stage") for e in events if e["type"] == "status"]
     assert kinds[-1] == "done"
+
+
+async def test_agent_run_survives_http_client_disconnect(app, client, tmp_path, monkeypatch):
+    workspace = create_workspace(tmp_path / "disconnect-workspace")
+    await app.state.core.install_workspace(workspace)
+    from geomindlite.agent import core as agent_core
+
+    async def delayed_chat(settings, messages, tools):
+        await asyncio.sleep(0.2)
+        return FakeToolReply(content="Completed after disconnect.", tool_calls=[])
+
+    monkeypatch.setattr(agent_core, "chat_with_tools", delayed_chat)
+    request = asyncio.create_task(client.post(
+        "/api/v1/agent/chat", json={"message": "finish after disconnect"}
+    ))
+    run_id = None
+    for _ in range(100):
+        row = await app.state.core.read(lambda conn: conn.execute(
+            "SELECT run_id FROM agent_run ORDER BY created_at DESC LIMIT 1"
+        ).fetchone())
+        if row:
+            run_id = row["run_id"]
+            break
+        await asyncio.sleep(0.01)
+    assert run_id is not None
+    request.cancel()
+    await asyncio.gather(request, return_exceptions=True)
+
+    for _ in range(100):
+        run = await client.get(f"/api/v1/agent/runs/{run_id}")
+        if run.json()["status"] == "completed":
+            break
+        await asyncio.sleep(0.02)
+    assert run.json()["status"] == "completed"
+    events = await client.get(f"/api/v1/agent/runs/{run_id}/events")
+    assert "Completed after disconnect." in events.text
+
+
+async def test_agent_run_can_be_cancelled_from_gateway(app, client, tmp_path, monkeypatch):
+    workspace = create_workspace(tmp_path / "cancel-workspace")
+    await app.state.core.install_workspace(workspace)
+    from geomindlite.agent import core as agent_core
+
+    async def waiting_chat(settings, messages, tools):
+        await asyncio.sleep(30)
+        return FakeToolReply(content="This should not be returned.", tool_calls=[])
+
+    monkeypatch.setattr(agent_core, "chat_with_tools", waiting_chat)
+    request = asyncio.create_task(client.post(
+        "/api/v1/agent/chat", json={"message": "cancel this run"}
+    ))
+    run_id = None
+    for _ in range(100):
+        row = await app.state.core.read(lambda conn: conn.execute(
+            "SELECT run_id FROM agent_run ORDER BY created_at DESC LIMIT 1"
+        ).fetchone())
+        if row:
+            run_id = row["run_id"]
+            break
+        await asyncio.sleep(0.01)
+    assert run_id is not None
+
+    cancelled = await client.post(f"/api/v1/agent/runs/{run_id}/cancel")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+    response = await request
+    assert "run_cancelled" in response.text
+    detail = await client.get(f"/api/v1/agent/runs/{run_id}")
+    assert detail.json()["status"] == "cancelled"
