@@ -1,4 +1,4 @@
-"""Workspace lifecycle + settings routes (workspace-storage spec)."""
+"""Project lifecycle + settings routes (legacy /workspace API path)."""
 
 from __future__ import annotations
 
@@ -14,15 +14,11 @@ from geomindlite.config import (
     public_settings,
     settings_update_from_payload,
 )
-from geomindlite.errors import (
-    GeoLiteError,
-    WorkspaceExistsError,
-    WorkspaceNotConfiguredError,
-)
+from geomindlite.errors import GeoLiteError, WorkspaceNotConfiguredError
 from geomindlite.server.state import AppState
 from geomindlite.workspace import Workspace, create_workspace
 
-router = APIRouter(prefix="/workspace", tags=["workspace"])
+router = APIRouter(prefix="/workspace", tags=["project"])
 
 
 class CreateWorkspaceBody(BaseModel):
@@ -58,12 +54,8 @@ def _require_workspace(request: Request) -> Workspace:
 
 @router.post("")
 async def create(body: CreateWorkspaceBody, request: Request) -> dict[str, Any]:
+    """Create and activate a Project; the previously active Project is preserved."""
     state = _state(request)
-    if state.workspace is not None:
-        raise WorkspaceExistsError(
-            "A workspace is already active on this gateway; only one "
-            "workspace per process is supported."
-        )
     workspace = await to_thread.run_sync(
         partial(create_workspace, body.path, overwrite_ok=body.overwrite_ok)
     )
