@@ -15,6 +15,7 @@ async function mockGateway(
   });
   let saved = false;
   let validated = false;
+  let savedLayerStyle: Record<string, unknown> | null = null;
   const memories: Record<string, unknown>[] = [];
   const proposals: Record<string, unknown>[] = [];
   await page.route("**/api/**", async (route) => {
@@ -38,6 +39,16 @@ async function mockGateway(
       }},
     ]}});
     if (path === "/api/v1/data/scenes") return route.fulfill({ json: { scenes: [] }});
+    if (path === "/api/v1/layers" && method === "GET") return route.fulfill({ json: { layers: [
+      { id: "layer-red", name: "Red source", kind: "raster", source_path: "red.tif", scene_row_id: "scene-row-1", band: "red", acquired_at: "2024-06-01", sensor: "landsat", crs: "EPSG:32639", width: 10, height: 10, dtype: "float32", nodata: null, metadata: {}, style: { renderer: "singleband", opacity: 1, palette: "grayscale" }},
+      { id: "layer-green", name: "Green source", kind: "raster", source_path: "green.tif", scene_row_id: "scene-row-1", band: "green", acquired_at: "2024-06-01", sensor: "landsat", crs: "EPSG:32639", width: 10, height: 10, dtype: "float32", nodata: null, metadata: {}, style: { renderer: "singleband", opacity: 1, palette: "grayscale" }},
+      { id: "layer-blue", name: "Blue source", kind: "raster", source_path: "blue.tif", scene_row_id: "scene-row-1", band: "blue", acquired_at: "2024-06-01", sensor: "landsat", crs: "EPSG:32639", width: 10, height: 10, dtype: "float32", nodata: null, metadata: {}, style: { renderer: "singleband", opacity: 1, palette: "grayscale" }},
+    ]}});
+    if (path === "/api/v1/layers/layer-red/style" && method === "PATCH") {
+      const body = request.postDataJSON() as {style:Record<string,unknown>};
+      savedLayerStyle = body.style;
+      return route.fulfill({ json: { layer_id: "layer-red", style: body.style }});
+    }
     if (path === "/api/v1/data/search" && method === "POST") {
       const body = request.postDataJSON() as {roi_id:string};
       if (body.roi_id !== "roi-2") return route.fulfill({ status: 400, json: { error: { code: "wrong_roi" } } });
@@ -191,6 +202,7 @@ async function mockGateway(
     if (path.startsWith("/api/v1/basemap/")) return route.fulfill({ status: 200, contentType: "image/png", body: png });
     return route.fulfill({ status: 404, json: { error: { code: "not_found", message: "mock route not found" } } });
   });
+  return { getSavedLayerStyle: () => savedLayerStyle };
 }
 
 test("Analysis tab runs statistics and spectral-index jobs", async ({ page }) => {
@@ -306,4 +318,21 @@ test("Stop cancels a restored active Agent run through the backend", async ({ pa
   await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByText("Cancelled…", { exact: true })).toBeVisible();
+});
+
+
+test("Layer Manager exposes validated RGB band assignment", async ({ page }) => {
+  const mock = await mockGateway(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Layers" }).click();
+  await expect(page.getByText("Layer Manager")).toBeVisible();
+  await page.getByLabel("Renderer Red source").selectOption("rgb");
+  await page.getByLabel("Red band Red source").selectOption("red");
+  await page.getByLabel("Green band Red source").selectOption("green");
+  await page.getByLabel("Blue band Red source").selectOption("blue");
+  await page.getByRole("button", { name: "Save style" }).first().click();
+  await expect.poll(() => mock.getSavedLayerStyle()).toMatchObject({
+    renderer: "rgb",
+    rgb_bands: ["red", "green", "blue"],
+  });
 });

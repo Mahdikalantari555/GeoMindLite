@@ -9,7 +9,14 @@ function message(error: unknown): string {
   return error instanceof ApiError ? `${error.code}: ${error.message}` : String(error);
 }
 
-type StyleDraft = { opacity: number; palette: string };
+type StyleDraft = {
+  renderer: "singleband" | "rgb";
+  opacity: number;
+  palette: string;
+  min: string;
+  max: string;
+  rgbBands: [string, string, string];
+};
 
 export function LayersView(props: { map: MapHandle | null }) {
   const { state, dispatch } = useStore();
@@ -33,8 +40,17 @@ export function LayersView(props: { map: MapHandle | null }) {
 
   function styleDraft(layer: Layer): StyleDraft {
     return drafts[layer.id] ?? {
+      renderer: layer.style.renderer === "rgb" ? "rgb" : "singleband",
       opacity: typeof layer.style.opacity === "number" ? layer.style.opacity : 1,
       palette: typeof layer.style.palette === "string" ? layer.style.palette : "grayscale",
+      min: typeof layer.style.min === "number" ? String(layer.style.min) : "",
+      max: typeof layer.style.max === "number" ? String(layer.style.max) : "",
+      rgbBands: (() => {
+        const available = layers.filter((item) => item.scene_row_id && item.scene_row_id === layer.scene_row_id).map((item) => item.band);
+        const existing = Array.isArray(layer.style.rgb_bands) ? layer.style.rgb_bands : [];
+        const defaults = ["red", "green", "blue"].map((preferred, index) => available.includes(preferred) ? preferred : available[index] ?? "");
+        return (existing.length === 3 ? existing : defaults) as [string, string, string];
+      })(),
     };
   }
 
@@ -43,7 +59,32 @@ export function LayersView(props: { map: MapHandle | null }) {
     setBusyId(layer.id);
     setError(null);
     try {
-      const style = { ...layer.style, renderer: "singleband", opacity: draft.opacity, palette: draft.palette };
+      let style: Record<string, unknown>;
+      if (draft.renderer === "rgb") {
+        const available = layers.filter((item) => item.scene_row_id && item.scene_row_id === layer.scene_row_id).map((item) => item.band);
+        if (!layer.scene_row_id || draft.rgbBands.some((band) => !available.includes(band)) || new Set(draft.rgbBands).size !== 3) {
+          throw new Error("Choose three distinct bands from the same source scene.");
+        }
+        style = { renderer: "rgb", opacity: draft.opacity, rgb_bands: draft.rgbBands };
+      } else {
+        const hasMin = draft.min.trim() !== "";
+        const hasMax = draft.max.trim() !== "";
+        if (hasMin !== hasMax) throw new Error("Set both stretch minimum and maximum, or leave both blank.");
+        style = { ...layer.style, renderer: "singleband", opacity: draft.opacity, palette: draft.palette };
+        delete style.rgb_bands;
+        if (hasMin && hasMax) {
+          const low = Number(draft.min);
+          const high = Number(draft.max);
+          if (!Number.isFinite(low) || !Number.isFinite(high) || low >= high) {
+            throw new Error("Stretch minimum must be finite and lower than maximum.");
+          }
+          style.min = low;
+          style.max = high;
+        } else {
+          delete style.min;
+          delete style.max;
+        }
+      }
       await api.updateLayerStyle(layer.id, style);
       setLayers((current) => current.map((item) => item.id === layer.id ? { ...item, style } : item));
       dispatch({ type: "layer-style-updated" });
@@ -164,17 +205,65 @@ export function LayersView(props: { map: MapHandle | null }) {
                     />
                   </label>
                   <label className="text-[10px] text-neutral-400">
-                    Palette
+                    Renderer
                     <select
-                      aria-label={`Palette ${layer.name}`}
-                      value={draft.palette}
-                      onChange={(event) => setDrafts((current) => ({ ...current, [layer.id]: { ...draft, palette: event.target.value } }))}
+                      aria-label={`Renderer ${layer.name}`}
+                      value={draft.renderer}
+                      onChange={(event) => setDrafts((current) => ({ ...current, [layer.id]: { ...draft, renderer: event.target.value as StyleDraft["renderer"] } }))}
                       className="mt-1 block rounded border border-neutral-700 bg-neutral-900 p-1 text-xs"
                     >
-                      {["grayscale", "viridis", "rdylgn", "spectral", "magma"].map((palette) => <option key={palette}>{palette}</option>)}
+                      <option value="singleband">Single band</option>
+                      <option value="rgb" disabled={!layer.scene_row_id || layers.filter((item) => item.scene_row_id === layer.scene_row_id).length < 3}>RGB composite</option>
                     </select>
                   </label>
+                  {draft.renderer === "singleband" ? (
+                    <>
+                      <label className="text-[10px] text-neutral-400">
+                        Palette
+                        <select
+                          aria-label={`Palette ${layer.name}`}
+                          value={draft.palette}
+                          onChange={(event) => setDrafts((current) => ({ ...current, [layer.id]: { ...draft, palette: event.target.value } }))}
+                          className="mt-1 block rounded border border-neutral-700 bg-neutral-900 p-1 text-xs"
+                        >
+                          {["grayscale", "viridis", "rdylgn", "spectral", "magma"].map((palette) => <option key={palette}>{palette}</option>)}
+                        </select>
+                      </label>
+                    </>
+                  ) : null}
                 </div>
+                {draft.renderer === "singleband" ? (
+                  <div className="mt-2 grid grid-cols-2 gap-2 ps-6">
+                    <label className="text-[10px] text-neutral-400">Stretch min
+                      <Input value={draft.min} onChange={(value) => setDrafts((current) => ({ ...current, [layer.id]: { ...draft, min: value } }))} placeholder="Auto" />
+                    </label>
+                    <label className="text-[10px] text-neutral-400">Stretch max
+                      <Input value={draft.max} onChange={(value) => setDrafts((current) => ({ ...current, [layer.id]: { ...draft, max: value } }))} placeholder="Auto" />
+                    </label>
+                  </div>
+                ) : (
+                  <div className="mt-2 grid grid-cols-3 gap-2 ps-6">
+                    {(["Red", "Green", "Blue"] as const).map((channel, index) => {
+                      const available = [...new Set(layers.filter((item) => item.scene_row_id && item.scene_row_id === layer.scene_row_id).map((item) => item.band))];
+                      return (
+                        <label key={channel} className="text-[10px] text-neutral-400">{channel} band
+                          <select
+                            aria-label={`${channel} band ${layer.name}`}
+                            value={draft.rgbBands[index]}
+                            onChange={(event) => setDrafts((current) => {
+                              const rgbBands = [...draft.rgbBands] as [string, string, string];
+                              rgbBands[index] = event.target.value;
+                              return { ...current, [layer.id]: { ...draft, rgbBands } };
+                            })}
+                            className="mt-1 block w-full rounded border border-neutral-700 bg-neutral-900 p-1 text-xs"
+                          >
+                            {available.map((band) => <option key={band}>{band}</option>)}
+                          </select>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className="mt-2 flex justify-end">
                   <Button className="px-2 py-1 text-[10px]" disabled={busyId === layer.id} onClick={() => void saveStyle(layer)}>Save style</Button>
                 </div>
