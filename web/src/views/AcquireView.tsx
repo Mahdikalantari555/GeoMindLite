@@ -10,6 +10,7 @@ export function AcquireView(props: { map: MapHandle | null }) {
   const [roiName, setRoiName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sensor, setSensor] = useState("landsat");
+  const [selectedRoiId, setSelectedRoiId] = useState("");
   const [dateFrom, setDateFrom] = useState("2024-05-01");
   const [dateTo, setDateTo] = useState("2024-09-30");
   const [maxCloudCover, setMaxCloudCover] = useState(100);
@@ -18,7 +19,6 @@ export function AcquireView(props: { map: MapHandle | null }) {
   const [downloads, setDownloads] = useState<Record<string, Job>>({});
 
   const drawing = state.drawPoints !== null;
-  const selectedRoiId = state.rois[0]?.id ?? "";
   const filteredScenes = scenes.filter(
     (scene) => scene.cloud_cover === null || scene.cloud_cover <= maxCloudCover,
   );
@@ -89,6 +89,12 @@ export function AcquireView(props: { map: MapHandle | null }) {
   }
 
   useEffect(() => {
+    if (!state.rois.some((roi) => roi.id === selectedRoiId)) {
+      setSelectedRoiId(state.rois[0]?.id ?? "");
+    }
+  }, [state.rois, selectedRoiId]);
+
+  useEffect(() => {
     if (drawing && props.map) {
       props.map.fitBounds([47.9, 30.05, 48.3, 30.35]);
     }
@@ -145,6 +151,18 @@ export function AcquireView(props: { map: MapHandle | null }) {
       <Card>
         <div className="mb-2 text-sm font-medium">2 · Search scenes</div>
         <div className="flex flex-wrap items-center gap-2">
+          <label className="text-[10px] text-neutral-400">Area of interest
+            <select
+              aria-label="Selected AOI"
+              value={selectedRoiId}
+              onChange={(event) => setSelectedRoiId(event.target.value)}
+              disabled={state.rois.length === 0 || searching}
+              className="mt-1 block rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs"
+            >
+              <option value="">Select ROI</option>
+              {state.rois.map((roi) => <option key={roi.id} value={roi.id}>{roi.name}</option>)}
+            </select>
+          </label>
           <select
             value={sensor}
             onChange={(e) => setSensor(e.target.value)}

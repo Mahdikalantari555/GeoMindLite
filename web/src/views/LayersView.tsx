@@ -97,7 +97,8 @@ export function LayersView(props: { map: MapHandle | null }) {
   function move(layerId: string, direction: -1 | 1) {
     const current = [...state.visibleLayerIds];
     const index = current.indexOf(layerId);
-    const next = index + direction;
+    // MapLibre appends layers at the top; a larger index is visually higher.
+    const next = index - direction;
     if (index < 0 || next < 0 || next >= current.length) return;
     [current[index], current[next]] = [current[next], current[index]];
     dispatch({ type: "reorder-visible-layers", ids: current });
@@ -147,8 +148,8 @@ export function LayersView(props: { map: MapHandle | null }) {
                 <div className="mt-2 flex flex-wrap items-center gap-1 ps-6">
                   <Button variant="ghost" className="px-2 py-1 text-[10px]" disabled={busyId === layer.id} onClick={() => void zoomTo(layer)}>Zoom to</Button>
                   <Button variant="ghost" className="px-2 py-1 text-[10px]" onClick={() => { setEditingId(layer.id); setNameDraft(layer.name); }}>Rename</Button>
-                  <Button variant="ghost" className="px-2 py-1 text-[10px]" disabled={!visible || state.visibleLayerIds.indexOf(layer.id) === 0} onClick={() => move(layer.id, -1)}>Up</Button>
-                  <Button variant="ghost" className="px-2 py-1 text-[10px]" disabled={!visible || state.visibleLayerIds.indexOf(layer.id) === state.visibleLayerIds.length - 1} onClick={() => move(layer.id, 1)}>Down</Button>
+                  <Button variant="ghost" className="px-2 py-1 text-[10px]" disabled={!visible || state.visibleLayerIds.indexOf(layer.id) === state.visibleLayerIds.length - 1} onClick={() => move(layer.id, -1)}>Up</Button>
+                  <Button variant="ghost" className="px-2 py-1 text-[10px]" disabled={!visible || state.visibleLayerIds.indexOf(layer.id) === 0} onClick={() => move(layer.id, 1)}>Down</Button>
                   <Button variant="danger" className="px-2 py-1 text-[10px]" disabled={busyId === layer.id} onClick={() => void remove(layer)}>Remove</Button>
                 </div>
                 <div className="mt-2 grid grid-cols-[1fr_auto] items-center gap-2 ps-6">

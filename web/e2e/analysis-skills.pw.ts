@@ -25,8 +25,18 @@ async function mockGateway(page: import("@playwright/test").Page) {
       { id: "roi-1", name: "Field A", geometry: {
         type: "Polygon", coordinates: [[[48,30],[48.1,30],[48.1,30.1],[48,30.1],[48,30]]],
       }},
+      { id: "roi-2", name: "Field B", geometry: {
+        type: "Polygon", coordinates: [[[48.2,30],[48.3,30],[48.3,30.1],[48.2,30.1],[48.2,30]]],
+      }},
     ]}});
     if (path === "/api/v1/data/scenes") return route.fulfill({ json: { scenes: [] }});
+    if (path === "/api/v1/data/search" && method === "POST") {
+      const body = request.postDataJSON() as {roi_id:string};
+      if (body.roi_id !== "roi-2") return route.fulfill({ status: 400, json: { error: { code: "wrong_roi" } } });
+      return route.fulfill({ json: { scenes: [
+        { scene_id: "LC08_FIELD_B_20240601", date: "2024-06-01", cloud_cover: 12, sensor: "landsat" },
+      ]}});
+    }
     if (path === "/api/v1/agent/conversations") return route.fulfill({ json: { conversations: [] }});
     if (path === "/api/v1/agent/tools") return route.fulfill({ json: { tools: [] }});
     if (path === "/api/v1/agent/memories" && method === "GET") return route.fulfill({ json: { memories }});
@@ -200,4 +210,15 @@ test("Agent timeline displays durable child-job progress and elapsed time", asyn
   await expect(page.getByText("The raster analysis completed.")).toBeVisible();
   await expect(page.getByText(/Activity timeline/)).toBeVisible();
   await expect(page.getByText("100% · complete")).toBeVisible();
+});
+
+
+test("Acquisition search uses the explicitly selected AOI", async ({ page }) => {
+  await mockGateway(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Data" }).click();
+  await expect(page.getByRole("option", { name: "Field B" })).toBeAttached();
+  await page.getByLabel("Selected AOI").selectOption("roi-2");
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(page.getByText("LC08_FIELD_B_20240601")).toBeVisible();
 });
