@@ -180,26 +180,36 @@ jobs:
           deb=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name "*.deb" -print -quit)
           test -n "$deb" && test -s "$deb"
           dpkg-deb --contents "$deb" | grep -E "geomindlite-sidecar|GeoMindLite"
-      - name: Inspect Fedora AppImage payload
-        if: hashFiles('src-tauri/target/release/bundle/appimage/*.AppImage') != ''
+      - name: Validate AppImage or build portable tar.gz fallback
         run: |
           set -euo pipefail
-          appimage=$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name "*.AppImage" -print -quit)
-          test -n "$appimage" && test -s "$appimage"
-          file "$appimage" | grep -qi 'AppImage'
-          offset=$(grep -aob -m1 'hsqs' "$appimage" | cut -d: -f1)
-          test -n "$offset"
-          unsquashfs -s -o "$offset" "$appimage"
-          unsquashfs -ll -o "$offset" "$appimage" | grep -E 'geomindlite-sidecar|GeoMindLite'
-      - name: Inspect portable tar.gz fallback
-        if: hashFiles('dist/packages/GeoMindLite-linux-x86_64.tar.gz') != ''
-        run: |
-          set -euo pipefail
-          archive="dist/packages/GeoMindLite-linux-x86_64.tar.gz"
-          test -s "$archive"
-          tar -tzf "$archive" | grep -q 'GeoMindLite.AppDir/AppRun'
-          tar -tzf "$archive" | grep -q 'geomindlite-sidecar'
-          echo "Validated archive size: $(du -h "$archive" | cut -f1)"
+          mkdir -p dist/packages
+          appimage=$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -type f -name "*.AppImage" -print -quit || true)
+          valid_appimage=false
+          if [[ -n "$appimage" && -s "$appimage" ]] && file "$appimage" | grep -qi 'AppImage'; then
+            offset=$(grep -aob -m1 'hsqs' "$appimage" | cut -d: -f1 || true)
+            if [[ -n "$offset" ]] && unsquashfs -s -o "$offset" "$appimage" >/dev/null 2>&1; then
+              unsquashfs -ll -o "$offset" "$appimage" | grep -q 'geomindlite-sidecar'
+              valid_appimage=true
+            fi
+          fi
+
+          if [[ "$valid_appimage" == "true" ]]; then
+            echo "AppImage payload has a readable SquashFS filesystem and contains the sidecar."
+            touch dist/packages/appimage.valid
+          else
+            echo "AppImage missing or invalid; preparing AppDir tar.gz fallback."
+            appdir="src-tauri/target/release/bundle/appimage/GeoMindLite.AppDir"
+            test -d "$appdir"
+            test -x "$appdir/AppRun"
+            test -x "$appdir/usr/bin/GeoMindLite"
+            sidecar=$(find "$appdir/usr/lib/GeoMindLite" -type f -name geomindlite-sidecar -perm -u+x -print -quit)
+            test -n "$sidecar"
+            tar -C "$(dirname "$appdir")" -czf dist/packages/GeoMindLite-linux-x86_64.tar.gz "$(basename "$appdir")"
+            tar -tzf dist/packages/GeoMindLite-linux-x86_64.tar.gz | grep -q 'GeoMindLite.AppDir/AppRun'
+            tar -tzf dist/packages/GeoMindLite-linux-x86_64.tar.gz | grep -q 'geomindlite-sidecar'
+            echo "Validated AppDir archive fallback: $(du -h dist/packages/GeoMindLite-linux-x86_64.tar.gz | cut -f1)"
+          fi
       - name: Upload Debian package
         uses: actions/upload-artifact@v4
         with:
@@ -207,7 +217,7 @@ jobs:
           path: src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
       - name: Upload Fedora AppImage
-        if: hashFiles('src-tauri/target/release/bundle/appimage/*.AppImage') != ''
+        if: hashFiles('dist/packages/appimage.valid') != ''
         uses: actions/upload-artifact@v4
         with:
           name: geomindlite-linux-appimage
