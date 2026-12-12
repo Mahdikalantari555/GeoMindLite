@@ -1,6 +1,6 @@
 # Tasks: redesign-geoai-workspace-ux
 
-> Implementation checklist. Check only work that is implemented and verified. CI evidence: [run 48957030064](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48957030064).
+> Implementation checklist. Check only work that is implemented and verified. CI evidence: [run 48960252029](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48960252029).
 
 ## 0. Baseline and protocol discovery
 - [ ] 0.1 Run `openspec validate redesign-geoai-workspace-ux` with the installed OpenSpec CLI. **NOT RUN:** no local checkout/CLI in this remote editing environment.
@@ -16,7 +16,7 @@
 - [x] 1.5 Add monotonic event sequences; persist before broadcast and replay before switching to live events.
 - [x] 1.6 Reconcile pending/running jobs and runs at startup; mark interrupted work and expire pending operation approvals with stable codes.
 - [x] 1.7 Propagate cancellation to Agent tasks and linked child jobs; use cooperative cancellation checks in blockwise raster workers and guard terminal transitions.
-- [x] 1.8 Cover persistence, event replay/pagination, client disconnect, restart reconciliation, cancellation, retention, redaction and child-job cancellation. **PASS:** 125 Python tests.
+- [x] 1.8 Cover persistence, event replay/pagination, client disconnect, restart reconciliation, cancellation, retention, redaction and child-job cancellation. **PASS:** 132 Python tests.
 
 ## 2. Vercel AI SDK streaming adapter
 - [x] 2.1 Pin compatible `ai` / `@ai-sdk/react` dependencies and commit the Bun lockfile.
@@ -47,8 +47,8 @@
 - [x] 5.4 Add chat-to-teaching proposal flow; Memory requires explicit approval and Skill drafts are not saved/executed automatically.
 
 ## 6. Verification and delivery
-- [x] 6.1 Run Python tests and Ruff in CI. **PASS:** 125 tests; lint passed.
+- [x] 6.1 Run Python tests and Ruff in CI. **PASS:** 132 tests; lint passed.
 - [x] 6.2 Run TypeScript, Vitest and production build in CI. **PASS:** 11 Vitest tests; typecheck/build passed.
-- [x] 6.3 Add deterministic Playwright coverage for responsive layout, acquisition AOI, Skills validation/approval, Memory/operation approvals and Agent timeline/progress. **PASS:** 10 browser tests.
-- [x] 6.4 Add Playwright refresh/replay and Stop/cancellation scenarios; backend integration tests and browser tests cover durable replay and backend cancellation.
-- [ ] 6.5 Complete final PR diff/security/compatibility review and keep the PR draft until remaining scope is resolved.
+- [x] 6.3 Add deterministic Playwright coverage for responsive layout, acquisition AOI, Skills validation/approval, Memory/operation approvals and Agent timeline/progress. **PASS:** 11 browser tests (10 mocked-gateway + 1 real FastAPI / mock-LLM scenario).
+- [x] 6.4 Add Playwright refresh/replay and Stop/cancellation scenarios; verify real FastAPI provider streaming and persisted event replay with a deterministic mock LLM.
+- [x] 6.5 Review the full PR diff for security, cancellation races, persistence/replay, compatibility and UI regressions. No blocking issue found; keep the PR draft because live-data and local OpenSpec validation remain outstanding.

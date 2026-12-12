@@ -29,25 +29,24 @@ Under construction — spec-driven development in the open. See `openspec/` for 
 | Visual Skill authoring and explicit validation/approval | Implemented; browser test passes |
 | Responsive, resizable, collapsible workspace | Implemented; layout persistence tested |
 | Layer Manager and acquisition AOI workflow | Implemented for current raster/catalog APIs |
-| Vector symbology and provider-token text streaming | Not implemented |
-| Real MPC archive validation and real-backend Playwright | Not run |
+| Vector symbology | Not implemented; current layer model is raster-only |
+| Real MPC archive validation | Not run; no live archive/data access in this environment |
 
 ## Verified CI evidence
 
-Verified run [48957030064](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48957030064) on the workspace feature PR:
+Verified run [48960252029](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48960252029) on the workspace feature PR:
 
-- Python/Ruff: **125 tests passed**; lint passed.
+- Python/Ruff: **132 tests passed**; lint passed.
 - Frontend: TypeScript, **11 Vitest tests**, and production build passed.
-- Playwright: **6 mocked-gateway browser tests passed**, covering acquisition AOI, Skill validation/approval, Memory approval, operation approval, Agent timeline/progress and persistent panel layout.
+- Playwright: **11 browser tests** (10 mocked-gateway scenarios plus one real FastAPI test using a deterministic mock LLM), covering refresh/replay, backend cancellation, streamed provider text, RGB styling, Skills and Memory approvals.
 - Desktop sidecar/Tauri compile was skipped because this change does not modify desktop code.
-- Tests use a mocked gateway; they do not establish native GUI launch, installed-package behavior or live MPC archive correctness.
+- The real-backend test uses an empty workspace and deterministic mock LLM; it does not establish live MPC archive correctness or real-data raster behavior.
 
 ## Remaining work
 
-- Add Playwright coverage for browser refresh/replay and Stop/cancellation; backend integration tests currently cover those paths.
-- Vector symbology is not exposed because the current layer model is raster-only; RGB band assignment and single-band stretch/palette controls use the existing raster style contract.
-- Add real-FastAPI browser tests (mock only the LLM boundary) and run a separately labelled smoke test against user-provided local data / MPC archive.
-- Run OpenSpec CLI validation and local baseline checks in a local checkout; they were not run in this remote editing environment.
+- Live MPC archive / local-data smoke validation is **NOT RUN**: the real archive and user workspace data are not available in this environment.
+- OpenSpec CLI validation and a pre-change local baseline are **NOT RUN** because this remote session has no local repository checkout; CI covers the implemented test suites.
+- Vector symbology is intentionally unsupported by the current raster-only layer model. Desktop packaging remains out of scope for this UX change.
 - Native Tauri window/folder-dialog interaction, installed-package launch and Fedora AppImage runtime verification remain separate desktop tasks.
 
 ## Development
