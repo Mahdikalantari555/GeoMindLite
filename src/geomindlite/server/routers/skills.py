@@ -17,6 +17,7 @@ from geomindlite.skills import (
     list_skill_runs,
     list_skills,
     save_skill,
+    validate_definition,
 )
 
 router = APIRouter(prefix="/skills", tags=["skills"])
@@ -64,6 +65,12 @@ async def skill_draft(body: DraftBody, request: Request):
         ) from exc
 
 
+@router.post("/validate")
+async def skill_validate(body: SaveBody, request: Request):
+    definition = validate_definition(body.definition, _state(request).workspace)
+    return {"valid": True, "definition": definition.model_dump()}
+
+
 @router.post("")
 async def skill_save(body: SaveBody, request: Request):
     return save_skill(_state(request).workspace, body.definition)
@@ -82,7 +89,7 @@ async def skill_run(skill_id: str, request: Request):
         handle.set_progress(1.0, "complete")
         return result
 
-    job_id = state.jobs.submit("user-skill", run)
+    job_id = await state.jobs.submit("user-skill", run)
     return {"job_id": job_id, "run_id": run_id}
 
 

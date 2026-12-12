@@ -70,4 +70,4 @@ async def ingest(body: IngestBody, request: Request) -> dict[str, Any]:
             "reused": result.reused,
         }
 
-    return {"job_id": state.jobs.submit("ingest", run)}
+    return {"job_id": await state.jobs.submit("ingest", run)}

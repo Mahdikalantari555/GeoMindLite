@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { api, setToken, ApiError } from "../lib/api";
-import { getRuntimeMode, pickWorkspaceFolder } from "../lib/runtime";
 import { useStore } from "../lib/store";
 import { Badge, Button, Card, Input } from "../components/ui";
 import type { Settings } from "../lib/types";
@@ -14,9 +13,7 @@ export function SettingsView() {
   const [runtimeKey, setRuntimeKey] = useState("");
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [workspacePath, setWorkspacePath] = useState("");
-  const [workspaceBusy, setWorkspaceBusy] = useState(false);
-  const desktop = getRuntimeMode() === "desktop";
+  const project = state.health?.project;
   const health = state.health;
 
   useEffect(() => {
@@ -48,58 +45,26 @@ export function SettingsView() {
     }
   }
 
-  async function browseWorkspace() {
-    setError(null);
-    try {
-      const selected = await pickWorkspaceFolder();
-      if (selected) setWorkspacePath(selected);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }
-
-  async function createWorkspace() {
-    if (!workspacePath.trim()) return;
-    setWorkspaceBusy(true);
-    setError(null);
-    try {
-      await api.createWorkspace(workspacePath);
-      await refresh();
-    } catch (e) {
-      setError(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e));
-    } finally {
-      setWorkspaceBusy(false);
-    }
-  }
-
   return (
     <div className="space-y-3 overflow-y-auto p-3">
       <Card>
-        <div className="mb-2 text-sm font-medium">Workspace</div>
-        {health?.workspace.configured ? (
+        <div className="mb-2 text-sm font-medium">Project</div>
+        {project?.configured ?? health?.workspace.configured ? (
           <div className="space-y-1 text-xs text-neutral-400">
-            <p className="font-mono">{health.workspace.path}</p>
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-neutral-200">{project?.name ?? "Project"}</span>
+              {project?.is_default && <Badge tone="ok">Default</Badge>}
+            </div>
+            <p className="font-mono">{project?.path ?? health?.workspace.path}</p>
             <div className="flex gap-2">
-              <Badge tone={health.search_readiness === "full" ? "ok" : "warn"}>
-                search: {health.search_readiness}
+              <Badge tone={health?.search_readiness === "full" ? "ok" : "warn"}>
+                search: {health?.search_readiness ?? "unavailable"}
               </Badge>
-              <Badge tone="info">schema v{health.workspace.schema_version}</Badge>
+              <Badge tone="info">schema v{project?.schema_version ?? health?.workspace.schema_version}</Badge>
             </div>
           </div>
         ) : (
-          <div className="space-y-2">
-            <div className="flex gap-2">
-              <Input
-                value={workspacePath}
-                onChange={setWorkspacePath}
-                placeholder="absolute path for the workspace…"
-              />
-              {desktop && <Button variant="ghost" onClick={() => void browseWorkspace()}>Browse</Button>}
-            </div>
-            <Button disabled={workspaceBusy || !workspacePath.trim()} onClick={() => void createWorkspace()}>
-              {workspaceBusy ? "Creating…" : "Create workspace"}
-            </Button>
-          </div>
+          <p className="text-xs text-neutral-400">The default Project is being initialized. No manual setup is required.</p>
         )}
       </Card>
 

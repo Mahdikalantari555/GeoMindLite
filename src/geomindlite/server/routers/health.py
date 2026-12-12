@@ -1,4 +1,4 @@
-"""Health endpoint — unauthenticated, outside /api/v1 (gateway-core spec)."""
+"""Health endpoint — unauthenticated, outside /api/v1."""
 
 from __future__ import annotations
 
@@ -19,6 +19,12 @@ async def health(request: Request) -> dict[str, Any]:
         return {
             "ok": True,
             "version": __version__,
+            "project": {
+                "configured": False,
+                "name": core.project_name,
+                "is_default": core.is_default_project,
+            },
+            # Backward-compatible alias for existing clients.
             "workspace": {"configured": False},
             "search_readiness": "unavailable",
         }
@@ -29,9 +35,20 @@ async def health(request: Request) -> dict[str, Any]:
         readiness = "degraded"
     else:
         readiness = "unavailable"
+    project = {
+        "configured": True,
+        "name": core.project_name,
+        "is_default": core.is_default_project,
+        "path": str(workspace.root),
+        "schema_version": db.schema_version,
+        "fts_ready": db.fts_ready,
+        "vector_ready": db.vector_ready,
+    }
     return {
         "ok": True,
         "version": __version__,
+        "project": project,
+        # Keep the previous field during the API transition.
         "workspace": {
             "configured": True,
             "path": str(workspace.root),

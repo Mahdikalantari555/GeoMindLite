@@ -1,23 +1,13 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { Badge, Button, Card, Input, Spinner } from "../components/ui";
-import type { Job, Layer, Roi } from "../lib/types";
+import type { Layer, Roi } from "../lib/types";
 
 function errorMessage(error: unknown): string {
   return error instanceof ApiError
     ? `${error.code}: ${error.message}`
     : String(error);
 }
-
-async function waitForJob(jobId: string): Promise<Job> {
-  for (let attempt = 0; attempt < 180; attempt += 1) {
-    const job = await api.getJob(jobId);
-    if (["succeeded", "failed", "cancelled"].includes(job.status)) return job;
-    await new Promise((resolve) => window.setTimeout(resolve, 750));
-  }
-  throw new Error("Analysis timed out. Check the Jobs API for its final status.");
-}
-
 
 type Observation = {
   layer_id: string;
@@ -136,7 +126,7 @@ export function AnalysisView() {
     setResult(null);
     try {
       const queued = await start();
-      const job = await waitForJob(queued.job_id);
+      const job = await api.waitForJob(queued.job_id);
       if (job.status !== "succeeded") {
         throw new Error(job.error_code ?? `Analysis ${job.status}`);
       }

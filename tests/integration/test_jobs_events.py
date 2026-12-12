@@ -8,7 +8,7 @@ import json
 import pytest
 
 from geomindlite.server.events import EventBus
-from geomindlite.server.jobs import JobRegistry
+from geomindlite.server.jobs import Job, JobRegistry
 
 pytestmark = pytest.mark.asyncio
 
@@ -65,7 +65,7 @@ async def test_job_lifecycle_and_result_redaction_on_sse(app):
                 await asyncio.sleep(0.15)
                 return {"typed": "result"}
 
-            job_id = core.jobs.submit("probe", work)
+            job_id = await core.jobs.submit("probe", work)
             await asyncio.wait_for(got_done.wait(), timeout=5)
 
             text = b"".join(frames).decode()
@@ -98,7 +98,7 @@ async def test_failed_job_hides_exception_text(app, client):
     async def boom(handle):
         raise RuntimeError("secret internals leaked /home/x/y")
 
-    job_id = core.jobs.submit("boom", boom)
+    job_id = await core.jobs.submit("boom", boom)
     for _ in range(50):
         body = core.jobs.get(job_id)
         if body and body["status"] == "failed":
@@ -128,13 +128,22 @@ async def test_registry_evicts_oldest_terminal_only(app):
     async def slow(handle):
         await asyncio.sleep(10)
 
-    done_ids = [registry.submit("t", instant) for _ in range(3)]
-    running_id = registry.submit("slow", slow)
-    await asyncio.sleep(0.05)  # let instant jobs reach terminal state
-    extra_id = registry.submit("t", instant)  # forces eviction of oldest
+    done_ids = [
+        await registry.submit("t", instant, job_id=f"done-{index}")
+        for index in range(3)
+    ]
+    running_id = await registry.submit("slow", slow, job_id="slow-job")
+    for _ in range(50):
+        if all(registry.get(job_id)["status"] == "succeeded" for job_id in done_ids):
+            break
+        await asyncio.sleep(0.02)
+    assert all(registry.get(job_id)["status"] == "succeeded" for job_id in done_ids)
+    extra_id = await registry.submit("t", instant, job_id="extra-job")  # force one eviction
 
     assert registry.get(done_ids[0]) is None, "oldest terminal evicted"
-    assert registry.get(done_ids[1]) is not None
+    assert registry.get(done_ids[1]) is not None, (
+        f"jobs after eviction: {registry.snapshot()}; IDs: {done_ids}"
+    )
     assert registry.get(running_id) is not None, "running never evicted"
     assert registry.get(extra_id) is not None
 
@@ -154,10 +163,271 @@ async def test_geolite_error_code_surfaces(app):
     async def fail(handle):
         raise GeoLiteError("ingest_bad_format", "bad format", http_status=400)
 
-    job_id = registry.submit("f", fail)
+    job_id = await registry.submit("f", fail)
     for _ in range(50):
         body = registry.get(job_id)
         if body and body["status"] == "failed":
             break
         await asyncio.sleep(0.02)
     assert body["error_code"] == "ingest_bad_format"
+
+
+async def test_job_history_survives_registry_restart(app, tmp_path):
+    from geomindlite.server.jobs import JobRegistry
+
+    core = app.state.core
+    from geomindlite.workspace import create_workspace
+    workspace = create_workspace(tmp_path / "durable-workspace")
+    await core.install_workspace(workspace)
+
+    async def work(handle):
+        handle.set_progress(0.75, stage="persisted-stage")
+        return {"answer": 42}
+
+    job_id = await core.jobs.submit("durable-probe", work)
+    for _ in range(100):
+        body = core.jobs.get(job_id)
+        if body and body["status"] == "succeeded":
+            break
+        await asyncio.sleep(0.02)
+    assert body["result"] == {"answer": 42}
+
+    restored = JobRegistry(EventBus())
+    await restored.configure(workspace.db)
+    recovered = restored.get(job_id)
+    assert recovered is not None
+    assert recovered["status"] == "succeeded"
+    assert recovered["result"] == {"answer": 42}
+    assert recovered["stage"] == "persisted-stage"
+
+
+async def test_restart_marks_orphaned_jobs_interrupted(app, tmp_path):
+    from geomindlite.server.jobs import JobRegistry
+
+    core = app.state.core
+    from geomindlite.workspace import create_workspace
+    workspace = create_workspace(tmp_path / "orphaned-workspace")
+    await core.install_workspace(workspace)
+    timestamp = 1234567890.0
+    await core.write(lambda conn: conn.execute(
+        "INSERT INTO background_job "
+        "(job_id,kind,status,progress,correlation_id,created_at,updated_at) "
+        "VALUES ('orphaned','probe','running',0.4,'cid',?,?)",
+        (timestamp, timestamp),
+    ))
+    restored = JobRegistry(EventBus())
+    await restored.configure(workspace.db)
+    recovered = restored.get("orphaned")
+    assert recovered is not None
+    assert recovered["status"] == "failed"
+    assert recovered["error_code"] == "job_interrupted"
+
+
+async def test_job_parent_run_link_survives_registry_restart(app, tmp_path):
+    from geomindlite.server.jobs import JobRegistry
+    from geomindlite.workspace import create_workspace
+
+    core = app.state.core
+    workspace = create_workspace(tmp_path / "parent-job-workspace")
+    await core.install_workspace(workspace)
+    run_id = "parent-agent-run"
+    await core.write(lambda conn: (
+        conn.execute(
+            "INSERT INTO conversation (id,title) VALUES (?,?)",
+            ("parent-conversation", "Parent job"),
+        ),
+        conn.execute(
+            "INSERT INTO agent_run "
+            "(run_id,conversation_id,status,created_at,updated_at) "
+            "VALUES (?,?,'running',1,1)",
+            (run_id, "parent-conversation"),
+        ),
+    ))
+
+    async def work(handle):
+        handle.set_progress(0.5, stage="halfway")
+        return {"ok": True}
+
+    job_id = await core.jobs.submit("agent-child", work, parent_run_id=run_id)
+    for _ in range(100):
+        body = core.jobs.get(job_id)
+        if body and body["status"] == "succeeded":
+            break
+        await asyncio.sleep(0.02)
+    assert body["status"] == "succeeded"
+
+    restored = JobRegistry(EventBus())
+    await restored.configure(workspace.db)
+    recovered = restored.get(job_id)
+    assert recovered is not None
+    assert recovered["parent_run_id"] == run_id
+
+
+async def test_cancelling_agent_run_cancels_linked_child_jobs(app, client, tmp_path):
+    import threading
+    import time
+
+    from anyio import to_thread
+
+    from geomindlite.workspace import create_workspace
+
+    core = app.state.core
+    workspace = create_workspace(tmp_path / "cancel-child-jobs")
+    await core.install_workspace(workspace)
+    run_id = "cancel-parent-run"
+    conversation_id = "cancel-parent-conversation"
+    await core.write(lambda conn: (
+        conn.execute(
+            "INSERT INTO conversation (id,title) VALUES (?,?)",
+            (conversation_id, "Cancel parent and children"),
+        ),
+        conn.execute(
+            "INSERT INTO agent_run "
+            "(run_id,conversation_id,status,created_at,updated_at) "
+            "VALUES (?,?, 'pending',1,1)",
+            (run_id, conversation_id),
+        ),
+    ))
+
+    async def wait_forever(handle):
+        await asyncio.Event().wait()
+
+    started = threading.Event()
+    finished = threading.Event()
+
+    async def child_cpu_work(handle):
+        def calculate():
+            started.set()
+            try:
+                while True:
+                    handle.raise_if_cancelled()
+                    time.sleep(0.005)
+            finally:
+                finished.set()
+
+        await to_thread.run_sync(calculate)
+
+    await core.jobs.submit("agent-run", wait_forever, job_id=run_id)
+    child_id = await core.jobs.submit(
+        "agent-layer-statistics", child_cpu_work, parent_run_id=run_id
+    )
+    assert await asyncio.to_thread(started.wait, 1)
+    response = await client.post(f"/api/v1/agent/runs/{run_id}/cancel")
+    assert response.status_code == 200
+    assert response.json()["status"] == "cancelled"
+    assert await asyncio.to_thread(finished.wait, 1)
+    child = core.jobs.get(child_id)
+    assert child is not None
+    assert child["status"] == "cancelled"
+
+
+async def test_restart_expires_pending_operation_approvals(app, tmp_path):
+    from geomindlite.server.events import EventBus
+    from geomindlite.server.jobs import JobRegistry
+    from geomindlite.workspace import create_workspace
+
+    workspace = create_workspace(tmp_path / "approval-restart")
+    await app.state.core.install_workspace(workspace)
+    await app.state.core.write(lambda conn: (
+        conn.execute(
+            "INSERT INTO conversation (id,title) VALUES (?,?)",
+            ("approval-restart-conversation", "Approval restart"),
+        ),
+        conn.execute(
+            "INSERT INTO agent_run "
+            "(run_id,conversation_id,status,created_at,updated_at) "
+            "VALUES ('approval-restart-run','approval-restart-conversation','running',1,1)"
+        ),
+        conn.execute(
+            "INSERT INTO agent_approval "
+            "(id,run_id,tool_name,summary,status,created_at) "
+            "VALUES ('approval-restart-id','approval-restart-run','roi_create','{}','pending',1)"
+        ),
+    ))
+    registry = JobRegistry(EventBus())
+    await registry.configure(workspace.db)
+    rows = await app.state.core.read(lambda conn: (
+        conn.execute(
+            "SELECT status FROM agent_run WHERE run_id='approval-restart-run'"
+        ).fetchone()["status"],
+        conn.execute(
+            "SELECT status FROM agent_approval WHERE id='approval-restart-id'"
+        ).fetchone()["status"],
+    ))
+    assert rows == ("interrupted", "expired")
+
+
+async def test_pending_job_cancel_before_task_start_is_terminal_and_sticky():
+    registry = JobRegistry(EventBus())
+    job = Job(job_id="cancel-before-start", kind="test")
+    registry._jobs[job.job_id] = job
+
+    cancelled = await registry.cancel(job.job_id)
+    assert cancelled is not None
+    assert cancelled["status"] == "cancelled"
+
+    async def must_not_run(handle):
+        raise AssertionError("cancelled job worker must not execute")
+
+    with pytest.raises(asyncio.CancelledError):
+        await registry._run(job, must_not_run)
+    assert registry.get(job.job_id)["status"] == "cancelled"
+
+
+async def test_job_registration_finishes_when_submit_caller_is_cancelled(
+    app, tmp_path, monkeypatch
+):
+    from geomindlite.workspace import create_workspace
+
+    workspace = create_workspace(tmp_path / "cancelled-job-registration")
+    await app.state.core.install_workspace(workspace)
+    registry = app.state.core.jobs
+    original_persist = registry._persist
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed_persist(job):
+        entered.set()
+        await release.wait()
+        await original_persist(job)
+
+    monkeypatch.setattr(registry, "_persist", delayed_persist)
+
+    async def wait_forever(handle):
+        await asyncio.Event().wait()
+
+    submission = asyncio.create_task(
+        registry.submit("agent-child", wait_forever, job_id="cancelled-submit-child")
+    )
+    await asyncio.wait_for(entered.wait(), timeout=1)
+    submission.cancel()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await submission
+
+    result = await registry.cancel("cancelled-submit-child")
+    assert result["status"] == "cancelled"
+
+
+async def test_repeated_job_cancellation_is_idempotent():
+    registry = JobRegistry(EventBus())
+    started = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def worker(handle):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            finished.set()
+
+    job_id = await registry.submit("repeat-cancel", worker)
+    await started.wait()
+    results = await asyncio.gather(
+        registry.cancel(job_id),
+        registry.cancel(job_id),
+    )
+
+    assert all(result is not None and result["status"] == "cancelled" for result in results)
+    assert finished.is_set()
+    assert registry.get(job_id)["status"] == "cancelled"

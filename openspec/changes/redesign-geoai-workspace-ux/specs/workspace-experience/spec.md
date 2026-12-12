@@ -2,20 +2,44 @@
 
 ## Purpose
 
-Define a coherent local-first GIS workspace in which data, layers, analysis, teaching and the GeoAI Agent remain connected to a persistent map.
+Define a coherent local-first GIS Project in which data, layers, analysis, teaching and the GeoAI Agent remain connected to a persistent map. Project setup is automatic; users can work immediately without creating or selecting a Project.
 
-## Requirements
+## ADDED Requirements
 
-### Requirement: Balanced workspace layout
+### Requirement: Default Project without setup
 
-The application SHALL provide a persistent map workspace alongside a navigable Workspace panel and GeoAI Agent panel. Panels SHALL support collapse/expand and resizing on wide screens, and SHALL adapt to drawer/tab navigation on narrow screens.
+The application SHALL initialize a persistent Default Project on first launch when no explicit project path is configured. The default Project SHALL be available to chat, data acquisition, GIS analysis, Teach, Skills, conversations and durable jobs without requiring user setup. Existing data configured through the legacy GEOMINDLITE_WORKSPACE environment variable SHALL remain accessible.
 
-#### Scenario: Wide workspace
+#### Scenario: First launch
+
+- **WHEN** the gateway starts without a configured project path and no default Project exists
+- **THEN** it creates the default Project in the user's application-data directory and makes it active before serving normal application requests
+
+#### Scenario: Immediate use
+
+- **WHEN** the user opens GeoMindLite for the first time
+- **THEN** the user can start a chat or use Project tools without creating a Project manually
+
+#### Scenario: Existing Project migration compatibility
+
+- **WHEN** GEOMINDLITE_PROJECT is unset and GEOMINDLITE_WORKSPACE points to an existing Project
+- **THEN** the gateway opens that Project without moving, replacing or deleting its data
+
+#### Scenario: Optional additional Project
+
+- **WHEN** the user explicitly creates another Project
+- **THEN** the gateway activates it without deleting the previous Project; the user can continue using the Default Project without creating any additional Project
+
+### Requirement: Balanced Project layout
+
+The application SHALL provide a persistent map alongside a navigable Project panel and GeoAI Agent panel. Panels SHALL support collapse/expand and resizing on wide screens, and SHALL adapt to drawer/tab navigation on narrow screens.
+
+#### Scenario: Wide Project
 
 - **WHEN** the application opens on a wide viewport
-- **THEN** the user can view the map, workspace tools and Agent simultaneously and resize or collapse either side panel
+- **THEN** the user can view the map, Project tools and Agent simultaneously and resize or collapse either side panel
 
-#### Scenario: Narrow workspace
+#### Scenario: Narrow Project
 
 - **WHEN** the application opens on a narrow viewport
 - **THEN** navigation uses drawers or tabs and does not force three unusably narrow columns
@@ -36,7 +60,7 @@ The application SHALL expose style controls appropriate to a layer's data type a
 #### Scenario: Raster style edit
 
 - **WHEN** the user changes a supported raster band, RGB assignment, stretch or color ramp
-- **THEN** the map rendering updates and the style remains after workspace reload
+- **THEN** the map rendering updates and the style remains after Project reload
 
 #### Scenario: Unsupported style capability
 
@@ -80,7 +104,7 @@ The acquisition workflow SHALL expose the AOI, sensor/product and date range, pl
 
 The user SHALL be able to invoke supported acquisition and analysis operations through either direct UI controls or the Agent, with both paths using the same gateway contracts and producing equivalent persisted outputs.
 
-#### Scenario: Agent result becomes a layer
+#### Scenario: Agent result becomes a Project layer
 
 - **WHEN** the Agent completes a supported geospatial operation
-- **THEN** its result is registered and presented as an inspectable workspace layer/result with provenance
+- **THEN** its result is registered and presented as an inspectable Project layer/result with provenance

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import logging
+import time
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +31,8 @@ class AgentContext:
     workspace: Any  # Workspace
     state: Any  # AppState (jobs, embedder cache)
     emit: EmitFn  # SSE event emitter
+    run_id: str | None = None
+    conversation_id: str | None = None
     citation_keys: dict[str, Any] = field(default_factory=dict)  # [S#] → hit
     _key_counter: int = 0
 
@@ -46,6 +50,7 @@ class ToolSpec:
     parameters: dict  # JSON schema
     fn: Callable[[AgentContext, dict], Awaitable[Any]]
     kind: str = "builtin"
+    requires_approval: bool = False
 
 
 def _resolve_sandboxed(workspace: Any, raw_path: str) -> Path:
@@ -84,6 +89,37 @@ async def tool_memory_search(ctx: AgentContext, args: dict) -> Any:
             }
         )
     return {"results": out, "count": len(out)}
+
+
+async def tool_memory_propose(ctx: AgentContext, args: dict) -> Any:
+    content = args.get("content")
+    category = args.get("category", "general")
+    rationale = args.get("rationale", "")
+    if not isinstance(content, str) or not content.strip() or len(content.strip()) > 2000:
+        raise GeoLiteError("invalid_arguments", "content must contain 1–2000 characters")
+    if not isinstance(category, str) or not category.strip() or len(category.strip()) > 50:
+        raise GeoLiteError("invalid_arguments", "category must contain 1–50 characters")
+    if not isinstance(rationale, str) or len(rationale) > 500:
+        raise GeoLiteError("invalid_arguments", "rationale must be at most 500 characters")
+    proposal_id = uuid.uuid4().hex[:16]
+    created_at = time.time()
+
+    def persist(conn) -> None:
+        conn.execute(
+            "INSERT INTO memory_proposal "
+            "(id,category,content,rationale,status,source_run_id,"
+            "source_conversation_id,created_at) "
+            "VALUES (?,?,?,?,'pending',?,?,?)",
+            (proposal_id, category.strip(), content.strip(), rationale.strip(),
+             ctx.run_id, ctx.conversation_id, created_at),
+        )
+
+    await to_thread.run_sync(lambda: ctx.workspace.db.write(persist))
+    await ctx.emit({
+        "type": "memory_proposal", "proposal_id": proposal_id,
+        "category": category.strip(),
+    })
+    return {"proposal_id": proposal_id, "status": "pending", "requires_user_approval": True}
 
 
 async def tool_memory_ingest(ctx: AgentContext, args: dict) -> Any:
@@ -252,7 +288,7 @@ async def tool_scene_download(ctx: AgentContext, args: dict) -> Any:
             "reused": registration.reused,
         }
 
-    job_id = ctx.state.jobs.submit("scene-download", run)
+    job_id = await ctx.state.jobs.submit("scene-download", run, parent_run_id=ctx.run_id)
     await ctx.emit(
         {
             "type": "map_action",
@@ -312,12 +348,15 @@ async def tool_layer_statistics(ctx: AgentContext, args: dict) -> Any:
     async def run(handle):
         handle.set_progress(0.1, "statistics")
         result = await to_thread.run_sync(
-            lambda: multi_layer_statistics(ctx.workspace, layer_ids, args.get("roi_id"))
+            lambda: multi_layer_statistics(
+                ctx.workspace, layer_ids, args.get("roi_id"),
+                cancel_check=handle.raise_if_cancelled,
+            )
         )
         handle.set_progress(1.0, "complete")
         return result
 
-    job_id = ctx.state.jobs.submit("agent-layer-statistics", run)
+    job_id = await ctx.state.jobs.submit("agent-layer-statistics", run, parent_run_id=ctx.run_id)
     return {"job_id": job_id, "status": "running"}
 
 
@@ -332,13 +371,14 @@ async def tool_time_series(ctx: AgentContext, args: dict) -> Any:
         handle.set_progress(0.1, "sampling")
         result = await to_thread.run_sync(
             lambda: extract_time_series(
-                ctx.workspace, layer_ids, point=args.get("point"), roi_id=args.get("roi_id")
+                ctx.workspace, layer_ids, point=args.get("point"), roi_id=args.get("roi_id"),
+                cancel_check=handle.raise_if_cancelled,
             )
         )
         handle.set_progress(1.0, "complete")
         return result
 
-    job_id = ctx.state.jobs.submit("agent-layer-time-series", run)
+    job_id = await ctx.state.jobs.submit("agent-layer-time-series", run, parent_run_id=ctx.run_id)
     return {"job_id": job_id, "status": "running"}
 
 
@@ -352,12 +392,13 @@ async def tool_calculate_index(ctx: AgentContext, args: dict) -> Any:
                 ctx.workspace, str(args.get("index", "")),
                 str(args.get("red_layer_id", "")), str(args.get("nir_layer_id", "")),
                 args.get("blue_layer_id"), args.get("soil_factor", 0.5),
+                cancel_check=handle.raise_if_cancelled,
             )
         )
         handle.set_progress(1.0, "complete")
         return result
 
-    job_id = ctx.state.jobs.submit("agent-raster-index", run)
+    job_id = await ctx.state.jobs.submit("agent-raster-index", run, parent_run_id=ctx.run_id)
     return {"job_id": job_id, "status": "running"}
 
 
@@ -449,6 +490,7 @@ def builtin_tools() -> list[ToolSpec]:
                 "soil_factor": {"type": "number", "minimum": 0, "maximum": 1},
             }, "required": ["index", "red_layer_id", "nir_layer_id"]},
             tool_calculate_index,
+            requires_approval=True,
         ),
         ToolSpec(
             "layer_set_style",
@@ -457,6 +499,7 @@ def builtin_tools() -> list[ToolSpec]:
                 "layer_id": {"type": "string"}, "style": {"type": "object"}
             }, "required": ["layer_id", "style"]},
             tool_layer_style,
+            requires_approval=True,
         ),
         ToolSpec(
             "analysis_job_get",
@@ -479,6 +522,21 @@ def builtin_tools() -> list[ToolSpec]:
             tool_skill_draft,
         ),
 
+        ToolSpec(
+            name="memory_propose",
+            description="Only when the user explicitly asks to remember or save a preference, "
+            "create a pending Memory proposal. It is never approved or saved automatically.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "content": {"type": "string", "minLength": 1, "maxLength": 2000},
+                    "category": {"type": "string", "minLength": 1, "maxLength": 50},
+                    "rationale": {"type": "string", "maxLength": 500},
+                },
+                "required": ["content", "category"],
+            },
+            fn=tool_memory_propose,
+        ),
         ToolSpec(
             name="memory_search",
             description="Search ingested documents and data notes. Results "
@@ -503,6 +561,7 @@ def builtin_tools() -> list[ToolSpec]:
                 "required": ["path"],
             },
             fn=tool_memory_ingest,
+            requires_approval=True,
         ),
         ToolSpec(
             name="answer",
@@ -528,6 +587,7 @@ def builtin_tools() -> list[ToolSpec]:
                 "required": ["name", "geometry"],
             },
             fn=tool_roi_create,
+            requires_approval=True,
         ),
         ToolSpec(
             "scene_search",
@@ -560,6 +620,7 @@ def builtin_tools() -> list[ToolSpec]:
                 "required": ["roi_id", "scene_id", "sensor", "date_from", "date_to"],
             },
             tool_scene_download,
+            requires_approval=True,
         ),
         ToolSpec(
             "map_focus",

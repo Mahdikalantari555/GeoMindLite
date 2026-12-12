@@ -7,13 +7,15 @@ import pytest
 pytestmark = pytest.mark.asyncio
 
 
-async def test_health_before_workspace(app, client):
+async def test_health_reports_automatically_initialized_default_project(app, client):
     resp = await client.get("/health")
     assert resp.status_code == 200
     body = resp.json()
     assert body["ok"] is True
-    assert body["workspace"]["configured"] is False
-    assert body["search_readiness"] == "unavailable"
+    assert body["project"]["configured"] is True
+    assert body["project"]["name"] == "Default Project"
+    assert body["project"]["is_default"] is True
+    assert body["workspace"]["configured"] is True
 
 
 async def test_create_and_status(client, tmp_path):
@@ -30,16 +32,20 @@ async def test_create_and_status(client, tmp_path):
     assert status.json()["configured"] is True
 
 
-async def test_double_create_active_workspace_conflict(client, tmp_path):
-    first = await client.post(
-        "/api/v1/workspace", json={"path": str(tmp_path / "ws")}
-    )
+async def test_optional_project_switch_preserves_previous_project(client, tmp_path):
+    first_path = tmp_path / "ws"
+    second_path = tmp_path / "other"
+    first = await client.post("/api/v1/workspace", json={"path": str(first_path)})
     assert first.status_code == 200
+
     second = await client.post(
-        "/api/v1/workspace", json={"path": str(tmp_path / "other")}
+        "/api/v1/workspace", json={"path": str(second_path)}
     )
-    assert second.status_code == 409
-    assert second.json()["error"]["code"] == "workspace_exists"
+    assert second.status_code == 200
+    assert (first_path / "geomindlite.sqlite3").is_file()
+    health = (await client.get("/health")).json()
+    assert health["project"]["name"] == "other"
+    assert health["project"]["is_default"] is False
 
 
 async def test_create_refuses_existing_dir_without_overwrite(client, tmp_path):
@@ -114,6 +120,7 @@ async def test_settings_secret_flow(client, tmp_path, monkeypatch):
 
 
 async def test_token_enforcement(monkeypatch, tmp_path):
+    monkeypatch.setenv("GEOMINDLITE_PROJECT", str(tmp_path / "project"))
     monkeypatch.setenv("GEOMINDLITE_API_TOKEN", "t0ps3cret")
     from geomindlite.server.app import create_app
 
@@ -139,6 +146,7 @@ async def test_token_enforcement(monkeypatch, tmp_path):
 
 
 async def test_cors_origins(monkeypatch, tmp_path):
+    monkeypatch.setenv("GEOMINDLITE_PROJECT", str(tmp_path / "project"))
     monkeypatch.setenv("GEOMINDLITE_CORS_ORIGINS", "http://good.example")
     from geomindlite.server.app import create_app
 

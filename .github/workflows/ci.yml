@@ -61,11 +61,54 @@ jobs:
     name: Browser E2E (Playwright)
     # Playwright 1.55 browser binaries do not support Ubuntu 26.04 yet.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            uv.lock
+            pyproject.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend test dependencies
+        working-directory: .
+        run: uv sync --group dev
+      - name: Prepare isolated FastAPI test workspace
+        working-directory: .
+        env:
+          GEOMINDLITE_WORKSPACE: ${{ runner.temp }}/geomindlite-e2e-workspace
+          GEOMINDLITE_E2E_LLM_URL: http://127.0.0.1:8001/v1
+        run: uv run python scripts/prepare-e2e-workspace.py
+      - name: Start deterministic mock LLM
+        working-directory: .
+        run: |
+          nohup node web/e2e/mock-llm-server.mjs > "$RUNNER_TEMP/mock-llm.log" 2>&1 < /dev/null &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8001/healthz >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/mock-llm.log"
+          exit 1
+      - name: Start real FastAPI gateway
+        working-directory: .
+        env:
+          GEOMINDLITE_WORKSPACE: ${{ runner.temp }}/geomindlite-e2e-workspace
+        run: |
+          nohup uv run uvicorn geomindlite.server.app:create_app --factory --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/geomindlite-api.log" 2>&1 < /dev/null &
+          for attempt in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8000/health | grep -q '"configured":true'; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/geomindlite-api.log"
+          exit 1
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1"
@@ -76,6 +119,8 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run browser tests
+        env:
+          GEOMINDLITE_E2E_REAL_BACKEND: "1"
         run: npx playwright test
       - name: Upload browser test artifacts
         if: always()
@@ -249,3 +294,53 @@ jobs:
           name: geomindlite-linux-tar-gz
           path: dist/packages/GeoMindLite-linux-x86_64.tar.gz
           if-no-files-found: error
+
+  openspec-validation:
+    name: OpenSpec change validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install pinned OpenSpec CLI
+        run: npm install --global @fission-ai/openspec@1.16.1
+      - name: Validate workspace UX change
+        run: openspec validate redesign-geoai-workspace-ux --strict
+
+  baseline:
+    name: Base-branch regression baseline
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          submodules: recursive
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            uv.lock
+            pyproject.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install base backend dependencies
+        run: uv sync --group dev
+      - name: Base Python lint and tests
+        run: |
+          uv run ruff check src tests
+          uv run pytest
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1"
+      - name: Install base frontend dependencies
+        working-directory: web
+        run: bun install --frozen-lockfile
+      - name: Base frontend typecheck, tests and build
+        working-directory: web
+        run: |
+          bun run check
+          bun run test
+          bun run build

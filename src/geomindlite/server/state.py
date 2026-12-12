@@ -1,9 +1,7 @@
-"""Application state: workspace handle + the asyncio single-writer facade.
+"""Application state: default Project handle + the asyncio single-writer facade.
 
-``read``/``write`` are the ONLY ways routes touch storage: writes serialize
-behind the asyncio lock and dispatch to a worker thread, reads dispatch to
-a worker thread directly (WAL snapshots serve them without blocking on the
-writer) — invariant 6, "blocking calls stay off the event loop".
+The public product concept is Project. ``workspace`` remains the internal
+storage abstraction and legacy GEOMINDLITE_WORKSPACE stays supported.
 """
 
 from __future__ import annotations
@@ -19,13 +17,16 @@ from anyio import to_thread
 
 from geomindlite.server.events import EventBus
 from geomindlite.server.jobs import JobRegistry
-from geomindlite.workspace import Workspace, open_workspace
+from geomindlite.workspace import Workspace, create_workspace, open_workspace
 
 log = logging.getLogger("geomindlite.state")
 
-T = TypeVar("T")
+PROJECT_ENV = "GEOMINDLITE_PROJECT"
+LEGACY_WORKSPACE_ENV = "GEOMINDLITE_WORKSPACE"
+DEFAULT_PROJECT_DIR = Path.home() / ".geomindlite" / "default-project"
+DB_FILENAME = "geomindlite.sqlite3"
 
-WORKSPACE_ENV = "GEOMINDLITE_WORKSPACE"
+T = TypeVar("T")
 
 
 class AppState:
@@ -37,8 +38,7 @@ class AppState:
         self._embedder_cache: tuple[str, str, bool, object] | None = None
 
     def embedder_for(self, settings) -> object:
-        """Settings-resolved embedder, cached per process (P-072 lesson:
-        never construct embedders per request)."""
+        """Settings-resolved embedder, cached per process."""
         key = (
             settings.embedding_provider,
             settings.embedding_model,
@@ -55,35 +55,60 @@ class AppState:
             )
         return self._embedder_cache[3]
 
-    # -- workspace --------------------------------------------------------
-
     @property
-    def workspace_root(self) -> Path | None:
+    def workspace_root(self) -> Path:
+        """Project storage path; prefer the new variable, then the legacy one."""
         if self.workspace is not None:
             return self.workspace.root
-        raw = os.environ.get(WORKSPACE_ENV, "").strip()
-        return Path(raw) if raw else None
+        raw = os.environ.get(PROJECT_ENV, "").strip()
+        if not raw:
+            raw = os.environ.get(LEGACY_WORKSPACE_ENV, "").strip()
+        return Path(raw).expanduser() if raw else DEFAULT_PROJECT_DIR
+
+    @property
+    def is_default_project(self) -> bool:
+        if os.environ.get(PROJECT_ENV, "").strip() or os.environ.get(
+            LEGACY_WORKSPACE_ENV, ""
+        ).strip():
+            return False
+        return self.workspace_root.resolve() == DEFAULT_PROJECT_DIR.resolve()
+
+    @property
+    def project_name(self) -> str:
+        return "Default Project" if self.is_default_project else self.workspace_root.name
 
     async def install_workspace(self, workspace: Workspace) -> None:
+        """Activate another Project without deleting the previous one."""
+        previous = self.workspace
+        if previous is workspace:
+            return
+        if previous is not None:
+            # Finish/cancel work against the old database before switching it.
+            await self.jobs.shutdown()
         async with self._write_lock:
             self.workspace = workspace
+            await self.jobs.configure(workspace.db)
+            if previous is not None:
+                await to_thread.run_sync(previous.db.close)
+        log.info("active Project changed to: %s", workspace.root)
 
     async def ensure_workspace(self) -> Workspace:
-        """Open the workspace on first use (env-configured path)."""
+        """Open an existing Project or initialize it on first use."""
         if self.workspace is not None:
             return self.workspace
         async with self._write_lock:
             if self.workspace is not None:
                 return self.workspace
             root = self.workspace_root
-            if root is None:
-                raise RuntimeError("no workspace configured")
-            workspace = await to_thread.run_sync(open_workspace, root)
+            database = root / DB_FILENAME
+            if database.is_file():
+                workspace = await to_thread.run_sync(open_workspace, root)
+            else:
+                workspace = await to_thread.run_sync(create_workspace, root)
             self.workspace = workspace
-            log.info("workspace opened: %s", workspace.root)
+            await self.jobs.configure(workspace.db)
+            log.info("Project opened: %s", workspace.root)
             return workspace
-
-    # -- storage facade ---------------------------------------------------
 
     async def read(self, fn: Callable[[Any], T]) -> T:
         workspace = await self.ensure_workspace()
@@ -94,16 +119,12 @@ class AppState:
         async with self._write_lock:
             return await to_thread.run_sync(workspace.db.write, fn)
 
-    # -- lifecycle --------------------------------------------------------
-
     async def startup(self) -> None:
         self.bus.attach_loop()
-        root = self.workspace_root
-        if root is not None and (Path(root) / "geomindlite.sqlite3").is_file():
-            try:
-                await self.ensure_workspace()
-            except Exception:  # noqa: BLE001 — workspace errors surface via /health
-                log.exception("workspace failed to open at startup")
+        try:
+            await self.ensure_workspace()
+        except Exception:  # noqa: BLE001 — surfaced through /health and startup logs
+            log.exception("default Project failed to initialize")
 
     async def shutdown(self) -> None:
         await self.jobs.shutdown()

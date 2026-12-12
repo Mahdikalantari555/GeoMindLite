@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ import numpy as np
 import rasterio
 from pyproj import Transformer
 from rasterio.mask import mask as raster_mask
-from rasterio.warp import transform_geom
+from rasterio.warp import transform_bounds, transform_geom
 
 from geomindlite.errors import GeoLiteError
 
@@ -149,6 +150,42 @@ def _layer(workspace: Any, layer_id: str) -> dict[str, Any]:
     return item
 
 
+def rename_layer(workspace: Any, layer_id: str, name: str) -> dict[str, Any]:
+    clean = name.strip()
+    if not clean or len(clean) > 120:
+        raise GeoLiteError(
+            "invalid_layer_name", "Layer name must be 1–120 characters.", http_status=400
+        )
+
+    def persist(conn: Any) -> None:
+        cursor = conn.execute("UPDATE layer SET name=? WHERE id=?", (clean, layer_id))
+        if cursor.rowcount == 0:
+            raise GeoLiteError("layer_not_found", "Layer was not found.", http_status=404)
+
+    workspace.db.write(persist)
+    return {"id": layer_id, "name": clean}
+
+
+def delete_layer(workspace: Any, layer_id: str) -> dict[str, str]:
+    def persist(conn: Any) -> None:
+        cursor = conn.execute("DELETE FROM layer WHERE id=?", (layer_id,))
+        if cursor.rowcount == 0:
+            raise GeoLiteError("layer_not_found", "Layer was not found.", http_status=404)
+
+    workspace.db.write(persist)
+    return {"deleted": layer_id}
+
+
+def layer_bounds(workspace: Any, layer_id: str) -> dict[str, Any]:
+    layer = _layer(workspace, layer_id)
+    path = _safe_path(workspace, layer["source_path"])
+    with rasterio.open(path) as src:
+        if src.crs is None:
+            raise GeoLiteError("missing_crs", "Layer has no CRS.", http_status=422)
+        bounds = transform_bounds(src.crs, "EPSG:4326", *src.bounds, densify_pts=21)
+    return {"layer_id": layer_id, "bounds": list(bounds)}
+
+
 def _summary(values: np.ndarray) -> dict[str, Any]:
     finite = values[np.isfinite(values)]
     if not finite.size:
@@ -169,12 +206,20 @@ def _summary(values: np.ndarray) -> dict[str, Any]:
 
 
 def raster_statistics(
-    workspace: Any, layer_id: str, roi_geometry: dict | None = None
+    workspace: Any,
+    layer_id: str,
+    roi_geometry: dict | None = None,
+    *,
+    cancel_check: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
+    if cancel_check:
+        cancel_check()
     layer = _layer(workspace, layer_id)
     path = _safe_path(workspace, layer["source_path"])
     with rasterio.open(path) as src:
         if roi_geometry is not None:
+            if cancel_check:
+                cancel_check()
             if src.crs is None:
                 raise GeoLiteError(
                     "missing_crs", "Raster has no CRS for ROI statistics.", http_status=422
@@ -197,6 +242,8 @@ def raster_statistics(
             total_pixels = src.width * src.height
             stride = max(1, math.ceil(total_pixels / 1_000_000))
             for _, window in src.block_windows(1):
+                if cancel_check:
+                    cancel_check()
                 band = src.read(1, window=window, masked=True)
                 values = np.asarray(band.compressed(), dtype=np.float64)
                 values = values[np.isfinite(values)]
@@ -234,14 +281,24 @@ def raster_statistics(
 
 
 def multi_layer_statistics(
-    workspace: Any, layer_ids: list[str], roi_id: str | None = None
+    workspace: Any,
+    layer_ids: list[str],
+    roi_id: str | None = None,
+    *,
+    cancel_check: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     if not isinstance(layer_ids, list) or not 1 <= len(layer_ids) <= 50:
         raise GeoLiteError("invalid_layers", "Provide 1–50 layer IDs.", http_status=400)
     if len(set(layer_ids)) != len(layer_ids):
         raise GeoLiteError("duplicate_layers", "Layer IDs must be unique.", http_status=400)
     geometry = _roi_geometry(workspace, roi_id)
-    results = [raster_statistics(workspace, layer_id, geometry) for layer_id in layer_ids]
+    results = []
+    for layer_id in layer_ids:
+        if cancel_check:
+            cancel_check()
+        results.append(
+            raster_statistics(workspace, layer_id, geometry, cancel_check=cancel_check)
+        )
     payload = {"results": results, "count": len(results), "roi_id": roi_id}
     payload["analysis_run_id"] = record_analysis_run(
         workspace, "multi-layer-statistics", {"layer_ids": layer_ids, "roi_id": roi_id}, payload
@@ -255,6 +312,7 @@ def extract_time_series(
     *,
     point: list[float] | None = None,
     roi_id: str | None = None,
+    cancel_check: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     if not isinstance(layer_ids, list) or not 1 <= len(layer_ids) <= 500:
         raise GeoLiteError("invalid_layers", "Provide 1–500 layer IDs.", http_status=400)
@@ -272,6 +330,8 @@ def extract_time_series(
     geometry = _roi_geometry(workspace, roi_id)
     observations: list[dict[str, Any]] = []
     for layer_id in layer_ids:
+        if cancel_check:
+            cancel_check()
         layer = _layer(workspace, layer_id)
         path = _safe_path(workspace, layer["source_path"])
         with rasterio.open(path) as src:
@@ -287,6 +347,8 @@ def extract_time_series(
                 value = float(sample) if valid else None
                 valid_pixels = 1 if valid else 0
             else:
+                if cancel_check:
+                    cancel_check()
                 if src.crs is None:
                     raise GeoLiteError(
                         "missing_crs", "Raster has no CRS for ROI time series.", http_status=422
@@ -336,6 +398,8 @@ def calculate_index(
     nir_layer_id: str,
     blue_layer_id: str | None = None,
     soil_factor: float = 0.5,
+    *,
+    cancel_check: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     name = name.lower()
     if name not in {"ndvi", "savi", "evi"}:
@@ -378,6 +442,8 @@ def calculate_index(
         )
         with rasterio.open(temporary, "w", **profile) as dst:
             for _, window in base.block_windows(1):
+                if cancel_check:
+                    cancel_check()
                 bands: list[np.ndarray] = []
                 masks: list[np.ndarray] = []
                 for src in sources:

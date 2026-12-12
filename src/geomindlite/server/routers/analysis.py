@@ -11,10 +11,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from geomindlite.analysis import (
     calculate_index,
+    delete_layer,
     extract_time_series,
     get_layer,
+    layer_bounds,
     list_layers,
     multi_layer_statistics,
+    rename_layer,
     update_layer_style,
 )
 from geomindlite.errors import GeoLiteError
@@ -58,6 +61,11 @@ class IndexBody(BaseModel):
     soil_factor: float = Field(default=0.5, ge=0, le=1)
 
 
+class RenameLayerBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=120)
+
+
 class StyleBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     style: dict[str, Any]
@@ -78,6 +86,26 @@ async def layer_detail(layer_id: str, request: Request):
     return item
 
 
+@router.patch("/layers/{layer_id}")
+async def rename_layer_route(layer_id: str, body: RenameLayerBody, request: Request):
+    state = _state(request)
+    return await to_thread.run_sync(
+        lambda: rename_layer(state.workspace, layer_id, body.name)
+    )
+
+
+@router.delete("/layers/{layer_id}")
+async def delete_layer_route(layer_id: str, request: Request):
+    state = _state(request)
+    return await to_thread.run_sync(lambda: delete_layer(state.workspace, layer_id))
+
+
+@router.get("/layers/{layer_id}/bounds")
+async def layer_bounds_route(layer_id: str, request: Request):
+    state = _state(request)
+    return await to_thread.run_sync(lambda: layer_bounds(state.workspace, layer_id))
+
+
 @router.patch("/layers/{layer_id}/style")
 async def layer_style(layer_id: str, body: StyleBody, request: Request):
     state = _state(request)
@@ -93,12 +121,15 @@ async def statistics(body: StatisticsBody, request: Request):
     async def run(handle):
         handle.set_progress(0.1, "statistics")
         result = await to_thread.run_sync(
-            lambda: multi_layer_statistics(state.workspace, body.layer_ids, body.roi_id)
+            lambda: multi_layer_statistics(
+                state.workspace, body.layer_ids, body.roi_id,
+                cancel_check=handle.raise_if_cancelled,
+            )
         )
         handle.set_progress(1.0, "complete")
         return result
 
-    return {"job_id": state.jobs.submit("layer-statistics", run)}
+    return {"job_id": await state.jobs.submit("layer-statistics", run)}
 
 
 @router.post("/analysis/time-series", status_code=202)
@@ -109,13 +140,14 @@ async def time_series(body: TimeSeriesBody, request: Request):
         handle.set_progress(0.1, "sampling")
         result = await to_thread.run_sync(
             lambda: extract_time_series(
-                state.workspace, body.layer_ids, point=body.point, roi_id=body.roi_id
+                state.workspace, body.layer_ids, point=body.point, roi_id=body.roi_id,
+                cancel_check=handle.raise_if_cancelled,
             )
         )
         handle.set_progress(1.0, "complete")
         return result
 
-    return {"job_id": state.jobs.submit("layer-time-series", run)}
+    return {"job_id": await state.jobs.submit("layer-time-series", run)}
 
 
 @router.post("/analysis/index", status_code=202)
@@ -128,12 +160,13 @@ async def index(body: IndexBody, request: Request):
             lambda: calculate_index(
                 state.workspace, body.index, body.red_layer_id, body.nir_layer_id,
                 body.blue_layer_id, body.soil_factor,
+                cancel_check=handle.raise_if_cancelled,
             )
         )
         handle.set_progress(1.0, "complete")
         return result
 
-    return {"job_id": state.jobs.submit("raster-index", run)}
+    return {"job_id": await state.jobs.submit("raster-index", run)}
 
 
 @router.get("/analysis/runs")

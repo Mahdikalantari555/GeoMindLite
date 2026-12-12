@@ -10,14 +10,18 @@ export function AcquireView(props: { map: MapHandle | null }) {
   const [roiName, setRoiName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sensor, setSensor] = useState("landsat");
+  const [selectedRoiId, setSelectedRoiId] = useState("");
   const [dateFrom, setDateFrom] = useState("2024-05-01");
   const [dateTo, setDateTo] = useState("2024-09-30");
+  const [maxCloudCover, setMaxCloudCover] = useState(100);
   const [scenes, setScenes] = useState<SceneInfo[]>([]);
   const [searching, setSearching] = useState(false);
   const [downloads, setDownloads] = useState<Record<string, Job>>({});
 
   const drawing = state.drawPoints !== null;
-  const selectedRoiId = state.rois[0]?.id ?? "";
+  const filteredScenes = scenes.filter(
+    (scene) => scene.cloud_cover === null || scene.cloud_cover <= maxCloudCover,
+  );
 
   async function saveRoi() {
     const points = state.drawPoints ?? [];
@@ -45,6 +49,10 @@ export function AcquireView(props: { map: MapHandle | null }) {
       setError("Select an ROI first.");
       return;
     }
+    if (!dateFrom || !dateTo || dateFrom > dateTo) {
+      setError("Choose a valid date range (start date must not be after end date).");
+      return;
+    }
     setSearching(true);
     setError(null);
     try {
@@ -66,18 +74,11 @@ export function AcquireView(props: { map: MapHandle | null }) {
         ...prev,
         [scene.scene_id]: { job_id, kind: "scene-download", status: "running", progress: 0, stage: null, error_code: null },
       }));
-      const poll = setInterval(async () => {
-        try {
-          const job = await api.getJob(job_id);
-          setDownloads((prev) => ({ ...prev, [scene.scene_id]: job }));
-          if (job.status === "succeeded" || job.status === "failed") {
-            clearInterval(poll);
-            await refresh();
-          }
-        } catch {
-          clearInterval(poll);
-        }
-      }, 1000);
+      void api.waitForJob(job_id, (job) => {
+        setDownloads((prev) => ({ ...prev, [scene.scene_id]: job }));
+      }).then(refresh).catch((cause) => {
+        setError(cause instanceof ApiError ? cause.message : String(cause));
+      });
     } catch (e) {
       setError(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e));
     }
@@ -86,6 +87,12 @@ export function AcquireView(props: { map: MapHandle | null }) {
   function toggleLayer(sceneRowId: string, label: string) {
     dispatch({ type: "toggle-layer", sceneRowId, label, bands: "red,green,blue" });
   }
+
+  useEffect(() => {
+    if (!state.rois.some((roi) => roi.id === selectedRoiId)) {
+      setSelectedRoiId(state.rois[0]?.id ?? "");
+    }
+  }, [state.rois, selectedRoiId]);
 
   useEffect(() => {
     if (drawing && props.map) {
@@ -144,6 +151,18 @@ export function AcquireView(props: { map: MapHandle | null }) {
       <Card>
         <div className="mb-2 text-sm font-medium">2 · Search scenes</div>
         <div className="flex flex-wrap items-center gap-2">
+          <label className="text-[10px] text-neutral-400">Area of interest
+            <select
+              aria-label="Selected AOI"
+              value={selectedRoiId}
+              onChange={(event) => setSelectedRoiId(event.target.value)}
+              disabled={state.rois.length === 0 || searching}
+              className="mt-1 block rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs"
+            >
+              <option value="">Select ROI</option>
+              {state.rois.map((roi) => <option key={roi.id} value={roi.id}>{roi.name}</option>)}
+            </select>
+          </label>
           <select
             value={sensor}
             onChange={(e) => setSensor(e.target.value)}
@@ -153,14 +172,41 @@ export function AcquireView(props: { map: MapHandle | null }) {
               <option key={s} value={s}>{s}</option>
             ))}
           </select>
-          <Input value={dateFrom} onChange={setDateFrom} className="w-36" />
-          <Input value={dateTo} onChange={setDateTo} className="w-36" />
+          <label className="text-[10px] text-neutral-400">From
+            <Input type="date" value={dateFrom} onChange={setDateFrom} className="w-36" />
+          </label>
+          <label className="text-[10px] text-neutral-400">To
+            <Input type="date" value={dateTo} onChange={setDateTo} className="w-36" />
+          </label>
           <Button onClick={() => void runSearch()} disabled={searching}>
             {searching ? <Spinner /> : "Search"}
           </Button>
         </div>
+        <div className="mt-3 rounded border border-neutral-800/70 bg-neutral-950/50 p-2">
+          <div className="mb-1 text-[10px] font-medium text-neutral-300">Effective query</div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-neutral-500">
+            <span>AOI: {state.rois.find((roi) => roi.id === selectedRoiId)?.name ?? "Not selected"}</span>
+            <span>Sensor: {sensor}</span>
+            <span>Dates: {dateFrom} → {dateTo}</span>
+            <span>Cloud cover: ≤ {maxCloudCover}%</span>
+          </div>
+          <p className="mt-1 text-[10px] text-neutral-600">Cloud cover is a local preview filter; the AOI, sensor and date range are sent to the catalog search.</p>
+        </div>
+        {scenes.length > 0 && (
+          <div className="mt-3 rounded border border-neutral-800 p-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium">Acquisition preview</span>
+              <span className="text-neutral-400">{filteredScenes.length} / {scenes.length} scenes</span>
+            </div>
+            <label className="mt-2 block text-[10px] text-neutral-400">
+              Maximum cloud cover · {maxCloudCover}%
+              <input aria-label="Maximum cloud cover" type="range" min="0" max="100" step="5" value={maxCloudCover} onChange={(event) => setMaxCloudCover(Number(event.target.value))} className="mt-1 w-full" />
+            </label>
+            <p className="mt-1 text-[10px] text-neutral-500">Cloud filtering is applied to this preview; the catalog search uses the selected AOI, sensor and date range.</p>
+          </div>
+        )}
         <div className="mt-3 space-y-1">
-          {scenes.map((scene) => {
+          {filteredScenes.map((scene) => {
             const job = downloads[scene.scene_id];
             const registered = state.scenes.find((s) => s.scene_id === scene.scene_id);
             return (

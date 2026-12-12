@@ -293,6 +293,127 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ON skill_run(skill_id, created_at DESC)",
         ),
     ),
+    Migration(
+        version=7,
+        statements=(
+            """
+            CREATE TABLE IF NOT EXISTS background_job (
+                job_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (
+                    status IN ('pending','running','succeeded','failed','cancelled')
+                ),
+                progress REAL NOT NULL DEFAULT 0,
+                stage TEXT,
+                result TEXT,
+                error_code TEXT,
+                correlation_id TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_background_job_created "
+            "ON background_job(created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_background_job_status "
+            "ON background_job(status, updated_at DESC)",
+        ),
+    ),
+    Migration(
+        version=8,
+        statements=(
+            """
+            CREATE TABLE IF NOT EXISTS agent_run (
+                run_id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
+                status TEXT NOT NULL CHECK (
+                    status IN ('pending','running','completed','failed','cancelled','interrupted')
+                ),
+                error_code TEXT,
+                last_sequence INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_agent_run_conversation "
+            "ON agent_run(conversation_id, created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_agent_run_status "
+            "ON agent_run(status, updated_at DESC)",
+            """
+            CREATE TABLE IF NOT EXISTS agent_run_event (
+                run_id TEXT NOT NULL REFERENCES agent_run(run_id) ON DELETE CASCADE,
+                sequence INTEGER NOT NULL,
+                event_type TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                PRIMARY KEY (run_id, sequence)
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_agent_run_event_created "
+            "ON agent_run_event(run_id, created_at)",
+        ),
+    ),
+    Migration(
+        version=9,
+        statements=(
+            """
+            CREATE TABLE IF NOT EXISTS memory_item (
+                id TEXT PRIMARY KEY,
+                category TEXT NOT NULL,
+                content TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('active','disabled')),
+                source_run_id TEXT REFERENCES agent_run(run_id) ON DELETE SET NULL,
+                source_conversation_id TEXT REFERENCES conversation(id) ON DELETE SET NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_memory_item_status "
+            "ON memory_item(status, updated_at DESC)",
+            """
+            CREATE TABLE IF NOT EXISTS memory_proposal (
+                id TEXT PRIMARY KEY,
+                category TEXT NOT NULL,
+                content TEXT NOT NULL,
+                rationale TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected')),
+                source_run_id TEXT REFERENCES agent_run(run_id) ON DELETE SET NULL,
+                source_conversation_id TEXT REFERENCES conversation(id) ON DELETE SET NULL,
+                memory_id TEXT REFERENCES memory_item(id) ON DELETE SET NULL,
+                created_at REAL NOT NULL,
+                resolved_at REAL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_memory_proposal_status "
+            "ON memory_proposal(status, created_at DESC)",
+        ),
+    ),
+    Migration(
+        version=10,
+        statements=(
+            "ALTER TABLE background_job ADD COLUMN parent_run_id TEXT "
+            "REFERENCES agent_run(run_id) ON DELETE SET NULL",
+            "CREATE INDEX IF NOT EXISTS idx_background_job_parent_run "
+            "ON background_job(parent_run_id, status)",
+        ),
+    ),
+    Migration(
+        version=11,
+        statements=(
+            """
+            CREATE TABLE IF NOT EXISTS agent_approval (
+                id TEXT PRIMARY KEY,
+                run_id TEXT NOT NULL REFERENCES agent_run(run_id) ON DELETE CASCADE,
+                tool_name TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected','expired')),
+                created_at REAL NOT NULL,
+                resolved_at REAL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_agent_approval_run_status "
+            "ON agent_approval(run_id, status, created_at)",
+        ),
+    ),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version if MIGRATIONS else 0
