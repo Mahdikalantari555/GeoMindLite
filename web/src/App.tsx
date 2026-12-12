@@ -67,7 +67,7 @@ function Shell() {
         workspaceWidth, agentWidth, workspaceCollapsed, agentCollapsed,
       }));
     } catch {
-      // The workspace remains usable when browser storage is unavailable.
+      // The Project remains usable when browser storage is unavailable.
     }
   }, [workspaceWidth, agentWidth, workspaceCollapsed, agentCollapsed]);
   const { state, dispatch } = useStore();
@@ -105,9 +105,9 @@ function Shell() {
     drag.current = null;
   };
 
-  const workspace = (
-    <section aria-label="Workspace" className="flex h-full min-h-0 flex-col overflow-hidden border-e border-neutral-800 bg-neutral-900/30">
-      <nav aria-label="Workspace tools" className="flex shrink-0 flex-wrap items-center gap-1 border-b border-neutral-800 p-2">
+  const projectPanel = (
+    <section aria-label="Project" className="flex h-full min-h-0 flex-col overflow-hidden border-e border-neutral-800 bg-neutral-900/30">
+      <nav aria-label="Project tools" className="flex shrink-0 flex-wrap items-center gap-1 border-b border-neutral-800 p-2">
         {(
           [
             ["acquire", "Data"],
@@ -149,7 +149,7 @@ function Shell() {
   );
 
   const mapSurface = (
-    <main aria-label="Map workspace" className="relative h-full min-w-0 flex-1">
+    <main aria-label="Map" className="relative h-full min-w-0 flex-1">
       <MapCanvas onMapReady={setMap} onMapClick={onMapClick} />
     </main>
   );
@@ -164,9 +164,9 @@ function Shell() {
     <div className="flex h-full flex-col">
       <Topbar />
 
-      <nav aria-label="Mobile workspace navigation" className="flex shrink-0 border-b border-neutral-800 bg-neutral-950 md:hidden">
+      <nav aria-label="Mobile Project navigation" className="flex shrink-0 border-b border-neutral-800 bg-neutral-950 md:hidden">
         {([
-          ["workspace", "Workspace"],
+          ["workspace", "Project"],
           ["map", "Map"],
           ["agent", "Agent"],
         ] as [Surface, string][]).map(([surface, label]) => (
@@ -193,7 +193,7 @@ function Shell() {
             onClick={() => setWorkspaceCollapsed((value) => !value)}
             className="rounded px-2 py-1 text-[11px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
           >
-            {workspaceCollapsed ? "Show Workspace" : "Hide Workspace"}
+            {workspaceCollapsed ? "Show Project" : "Hide Project"}
           </button>
           <button
             aria-expanded={!agentCollapsed}
@@ -216,21 +216,21 @@ function Shell() {
         </nav>
         <div className="flex min-h-0 flex-1">
           {workspaceCollapsed ? (
-            <aside aria-label="Workspace collapsed" className="flex w-10 shrink-0 items-start justify-center border-e border-neutral-800 bg-neutral-900/40 pt-3">
+            <aside aria-label="Project collapsed" className="flex w-10 shrink-0 items-start justify-center border-e border-neutral-800 bg-neutral-900/40 pt-3">
               <button
-                title="Expand Workspace"
-                aria-label="Expand Workspace"
+                title="Expand Project"
+                aria-label="Expand Project"
                 onClick={() => setWorkspaceCollapsed(false)}
                 className="rounded px-2 py-2 text-xs text-neutral-400 hover:bg-neutral-800"
                 style={{ writingMode: "vertical-rl" }}
-              >Workspace</button>
+              >Project</button>
             </aside>
           ) : (
             <>
-              <div style={{ width: workspaceWidth, flex: "0 0 auto" }}>{workspace}</div>
+              <div style={{ width: workspaceWidth, flex: "0 0 auto" }}>{projectPanel}</div>
               <div
                 role="separator"
-                aria-label="Resize workspace panel"
+                aria-label="Resize Project panel"
                 aria-orientation="vertical"
                 aria-valuenow={workspaceWidth}
                 aria-valuemin={248}
@@ -286,7 +286,7 @@ function Shell() {
       </div>
 
       <div className="min-h-0 flex-1 md:hidden">
-        {mobileSurface === "workspace" && workspace}
+        {mobileSurface === "workspace" && projectPanel}
         {mobileSurface === "map" && mapSurface}
         {mobileSurface === "agent" && agent}
       </div>
