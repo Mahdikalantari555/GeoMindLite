@@ -138,6 +138,11 @@ function Shell() {
           aria-label="Resize workspace panel"
           aria-orientation="vertical"
           aria-valuenow={workspaceWidth}
+          tabIndex={0}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowRight") setWorkspaceWidth((value) => Math.min(520, value + 16));
+            if (event.key === "ArrowLeft") setWorkspaceWidth((value) => Math.max(248, value - 16));
+          }}
           onPointerDown={(event) => beginResize("workspace", event)}
           onPointerMove={resize}
           onPointerUp={endResize}
@@ -150,6 +155,11 @@ function Shell() {
           aria-label="Resize Agent panel"
           aria-orientation="vertical"
           aria-valuenow={agentWidth}
+          tabIndex={0}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowRight") setAgentWidth((value) => Math.max(300, value - 16));
+            if (event.key === "ArrowLeft") setAgentWidth((value) => Math.min(560, value + 16));
+          }}
           onPointerDown={(event) => beginResize("agent", event)}
           onPointerMove={resize}
           onPointerUp={endResize}
