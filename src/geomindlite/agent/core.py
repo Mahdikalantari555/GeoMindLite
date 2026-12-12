@@ -138,6 +138,7 @@ async def run_chat(
     finally:
         if not task.done():
             task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 async def _run_turn(

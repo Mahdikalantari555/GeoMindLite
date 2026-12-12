@@ -387,6 +387,15 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ON memory_proposal(status, created_at DESC)",
         ),
     ),
+    Migration(
+        version=10,
+        statements=(
+            "ALTER TABLE background_job ADD COLUMN parent_run_id TEXT "
+            "REFERENCES agent_run(run_id) ON DELETE SET NULL",
+            "CREATE INDEX IF NOT EXISTS idx_background_job_parent_run "
+            "ON background_job(parent_run_id, status)",
+        ),
+    ),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version if MIGRATIONS else 0

@@ -42,6 +42,7 @@ class JobHandle:
 class Job:
     job_id: str
     kind: str
+    parent_run_id: str | None = None
     status: str = "pending"
     progress: float = 0.0
     stage: str | None = None
@@ -62,6 +63,7 @@ class Job:
     def public(self, include_result: bool) -> dict[str, Any]:
         value: dict[str, Any] = {
             "job_id": self.job_id, "kind": self.kind, "status": self.status,
+            "parent_run_id": self.parent_run_id,
             "progress": round(self.progress, 4), "stage": self.stage,
             "error_code": self.error_code, "correlation_id": self.correlation_id,
             "created_at": self.created_at, "updated_at": self.updated_at,
@@ -138,6 +140,7 @@ class JobRegistry:
                 result, interrupted = None, True
             restored[row["job_id"]] = Job(
                 job_id=row["job_id"], kind=row["kind"],
+                parent_run_id=row["parent_run_id"],
                 status="failed" if interrupted else row["status"],
                 progress=float(row["progress"]),
                 stage="interrupted" if interrupted else row["stage"],
@@ -151,9 +154,14 @@ class JobRegistry:
             self._jobs = restored
 
     async def submit(
-        self, kind: str, fn: Callable[[JobHandle], Awaitable[Any]], *, job_id: str | None = None
+        self, kind: str, fn: Callable[[JobHandle], Awaitable[Any]], *,
+        job_id: str | None = None, parent_run_id: str | None = None,
     ) -> str:
-        job = Job(job_id=job_id or uuid.uuid4().hex[:16], kind=kind)
+        job = Job(
+            job_id=job_id or uuid.uuid4().hex[:16],
+            kind=kind,
+            parent_run_id=parent_run_id,
+        )
         with self._lock:
             if job.job_id in self._jobs:
                 raise GeoLiteError("job_conflict", "Job ID already exists.", http_status=409)
@@ -236,18 +244,20 @@ class JobRegistry:
         values = (
             job.job_id, job.kind, job.status, job.progress, job.stage, result_json,
             job.error_code, job.correlation_id, job.created_at, job.updated_at,
+            job.parent_run_id,
         )
         db = self._db
 
         def persist(conn) -> None:
             conn.execute(
                 """INSERT INTO background_job
-                (job_id,kind,status,progress,stage,result,error_code,correlation_id,created_at,updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?)
+                (job_id,kind,status,progress,stage,result,error_code,correlation_id,
+                 created_at,updated_at,parent_run_id)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(job_id) DO UPDATE SET
                   status=excluded.status, progress=excluded.progress, stage=excluded.stage,
                   result=excluded.result, error_code=excluded.error_code,
-                  updated_at=excluded.updated_at
+                  updated_at=excluded.updated_at,parent_run_id=excluded.parent_run_id
                 """,
                 values,
             )

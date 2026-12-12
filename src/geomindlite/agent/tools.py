@@ -287,7 +287,7 @@ async def tool_scene_download(ctx: AgentContext, args: dict) -> Any:
             "reused": registration.reused,
         }
 
-    job_id = await ctx.state.jobs.submit("scene-download", run)
+    job_id = await ctx.state.jobs.submit("scene-download", run, parent_run_id=ctx.run_id)
     await ctx.emit(
         {
             "type": "map_action",
@@ -352,7 +352,7 @@ async def tool_layer_statistics(ctx: AgentContext, args: dict) -> Any:
         handle.set_progress(1.0, "complete")
         return result
 
-    job_id = await ctx.state.jobs.submit("agent-layer-statistics", run)
+    job_id = await ctx.state.jobs.submit("agent-layer-statistics", run, parent_run_id=ctx.run_id)
     return {"job_id": job_id, "status": "running"}
 
 
@@ -373,7 +373,7 @@ async def tool_time_series(ctx: AgentContext, args: dict) -> Any:
         handle.set_progress(1.0, "complete")
         return result
 
-    job_id = await ctx.state.jobs.submit("agent-layer-time-series", run)
+    job_id = await ctx.state.jobs.submit("agent-layer-time-series", run, parent_run_id=ctx.run_id)
     return {"job_id": job_id, "status": "running"}
 
 
@@ -392,7 +392,7 @@ async def tool_calculate_index(ctx: AgentContext, args: dict) -> Any:
         handle.set_progress(1.0, "complete")
         return result
 
-    job_id = await ctx.state.jobs.submit("agent-raster-index", run)
+    job_id = await ctx.state.jobs.submit("agent-raster-index", run, parent_run_id=ctx.run_id)
     return {"job_id": job_id, "status": "running"}
 
 

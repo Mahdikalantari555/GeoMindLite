@@ -634,6 +634,16 @@ async def cancel_run(run_id: str, request: Request) -> dict[str, Any]:
             http_status=409,
         )
 
+    child_job_ids = await state.read(lambda conn: [
+        row["job_id"] for row in conn.execute(
+            "SELECT job_id FROM background_job "
+            "WHERE parent_run_id=? AND status IN ('pending','running')",
+            (run_id,),
+        ).fetchall()
+    ])
+    for child_job_id in child_job_ids:
+        await state.jobs.cancel(child_job_id)
+
     def finalize_unstarted(conn):
         row = conn.execute(
             "SELECT conversation_id,status,last_sequence FROM agent_run WHERE run_id=?",

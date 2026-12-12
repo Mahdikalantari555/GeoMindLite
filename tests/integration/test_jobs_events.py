@@ -212,3 +212,79 @@ async def test_restart_marks_orphaned_jobs_interrupted(app, tmp_path):
     assert recovered is not None
     assert recovered["status"] == "failed"
     assert recovered["error_code"] == "job_interrupted"
+
+
+async def test_job_parent_run_link_survives_registry_restart(app, tmp_path):
+    from geomindlite.server.jobs import JobRegistry
+    from geomindlite.workspace import create_workspace
+
+    core = app.state.core
+    workspace = create_workspace(tmp_path / "parent-job-workspace")
+    await core.install_workspace(workspace)
+    run_id = "parent-agent-run"
+    await core.write(lambda conn: (
+        conn.execute(
+            "INSERT INTO conversation (id,title) VALUES (?,?)",
+            ("parent-conversation", "Parent job"),
+        ),
+        conn.execute(
+            "INSERT INTO agent_run "
+            "(run_id,conversation_id,status,created_at,updated_at) "
+            "VALUES (?,?,'running',1,1)",
+            (run_id, "parent-conversation"),
+        ),
+    ))
+
+    async def work(handle):
+        handle.set_progress(0.5, stage="halfway")
+        return {"ok": True}
+
+    job_id = await core.jobs.submit("agent-child", work, parent_run_id=run_id)
+    for _ in range(100):
+        body = core.jobs.get(job_id)
+        if body and body["status"] == "succeeded":
+            break
+        await asyncio.sleep(0.02)
+    assert body["status"] == "succeeded"
+
+    restored = JobRegistry(EventBus())
+    await restored.configure(workspace.db)
+    recovered = restored.get(job_id)
+    assert recovered is not None
+    assert recovered["parent_run_id"] == run_id
+
+
+async def test_cancelling_agent_run_cancels_linked_child_jobs(app, client, tmp_path):
+    from geomindlite.workspace import create_workspace
+
+    core = app.state.core
+    workspace = create_workspace(tmp_path / "cancel-child-jobs")
+    await core.install_workspace(workspace)
+    run_id = "cancel-parent-run"
+    conversation_id = "cancel-parent-conversation"
+    await core.write(lambda conn: (
+        conn.execute(
+            "INSERT INTO conversation (id,title) VALUES (?,?)",
+            (conversation_id, "Cancel parent and children"),
+        ),
+        conn.execute(
+            "INSERT INTO agent_run "
+            "(run_id,conversation_id,status,created_at,updated_at) "
+            "VALUES (?,?, 'pending',1,1)",
+            (run_id, conversation_id),
+        ),
+    ))
+
+    async def wait_forever(handle):
+        await asyncio.Event().wait()
+
+    await core.jobs.submit("agent-run", wait_forever, job_id=run_id)
+    child_id = await core.jobs.submit(
+        "agent-layer-statistics", wait_forever, parent_run_id=run_id
+    )
+    response = await client.post(f"/api/v1/agent/runs/{run_id}/cancel")
+    assert response.status_code == 200
+    assert response.json()["status"] == "cancelled"
+    child = core.jobs.get(child_id)
+    assert child is not None
+    assert child["status"] == "cancelled"
