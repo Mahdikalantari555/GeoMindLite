@@ -253,7 +253,7 @@ async def test_invalid_manifest_skipped(tmp_path):
 
 async def test_agent_routes(app, client, tmp_path):
     workspace = _ingest_doc(tmp_path)
-    app.state.core.workspace = workspace
+    await app.state.core.install_workspace(workspace)
 
     tools = await client.get("/api/v1/agent/tools")
     assert tools.status_code == 200
@@ -315,6 +315,16 @@ async def test_agent_routes(app, client, tmp_path):
     kinds = [e["type"] for e in events]
     assert "message" in kinds and "done" in kinds
     assert any(e.get("conversation_id") for e in events)
+    run_id = events[0]["run_id"]
+    assert [e["sequence"] for e in events] == sorted(e["sequence"] for e in events)
+    run_detail = await client.get(f"/api/v1/agent/runs/{run_id}")
+    assert run_detail.status_code == 200
+    assert run_detail.json()["status"] == "completed"
+    replay = await client.get(f"/api/v1/agent/runs/{run_id}/events?after=0")
+    assert replay.status_code == 200
+    replayed = [json.loads(line[6:]) for line in replay.text.splitlines() if line.startswith("data: ")]
+    assert replayed and replayed[-1]["type"] == "done"
+    assert [e["sequence"] for e in replayed] == sorted(e["sequence"] for e in replayed)
     task.cancel()
     agent_core.chat_with_tools = original
 

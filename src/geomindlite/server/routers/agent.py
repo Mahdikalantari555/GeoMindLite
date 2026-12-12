@@ -120,6 +120,8 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                 failed = failed or event.get("type") == "error"
                 await persist_event(event)
         except asyncio.CancelledError:
+            await persist_event({"type": "error", "code": "run_cancelled"})
+            await persist_event({"type": "done", "conversation_id": conversation_id})
             await state.write(lambda conn: conn.execute(
                 "UPDATE agent_run SET status='cancelled',error_code='run_cancelled',updated_at=? "
                 "WHERE run_id=?", (time.time(), run_id),
@@ -221,7 +223,8 @@ async def replay_run_events(
                 payload = json.loads(row["payload"])
                 payload.update({"run_id": run_id, "sequence": last})
                 yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
-            if run["status"] in ("completed", "failed", "cancelled", "interrupted"):
+            replay_finished = bool(rows) and json.loads(rows[-1]["payload"]).get("type") == "done"
+            if replay_finished or run["status"] in ("completed", "failed", "cancelled", "interrupted"):
                 return
             while True:
                 item = await queue.get()

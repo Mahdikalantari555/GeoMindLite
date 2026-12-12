@@ -105,6 +105,10 @@ class JobRegistry:
                 "error_code='job_interrupted', updated_at=? WHERE job_id=?",
                 [(now, job_id) for job_id in orphaned],
             )))
+        await to_thread.run_sync(lambda: db.write(lambda conn: conn.execute(
+            "UPDATE agent_run SET status='interrupted',error_code='run_interrupted',updated_at=? "
+            "WHERE status IN ('pending','running')", (now,)
+        )))
         restored: OrderedDict[str, Job] = OrderedDict()
         for row in reversed(rows):
             interrupted = row["job_id"] in orphaned
