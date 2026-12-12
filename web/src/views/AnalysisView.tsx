@@ -46,7 +46,7 @@ export function AnalysisView() {
     setResult(null);
     try {
       const queued = await start();
-      const job = await waitForJob(queued.job_id);
+      const job = await api.waitForJob(queued.job_id);
       if (job.status !== "succeeded") {
         throw new Error(job.error_code ?? `Analysis ${job.status}`);
       }
