@@ -99,9 +99,13 @@ export function ChatRail(props: { map: MapHandle | null }) {
         case "tool_result":
           updateRun((run) => {
             const activity = [...(run.activity ?? [])];
-            const index = activity.findLastIndex(
-              (item) => item.label === event.name && item.status === "running",
-            );
+            let index = -1;
+            for (let cursor = activity.length - 1; cursor >= 0; cursor -= 1) {
+              if (activity[cursor].label === event.name && activity[cursor].status === "running") {
+                index = cursor;
+                break;
+              }
+            }
             if (index >= 0) {
               activity[index] = {
                 ...activity[index],
