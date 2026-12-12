@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, streamEvents } from "../lib/api";
 import { Badge, Button, Card, Input, Spinner } from "../components/ui";
 import type { MemoryItem, MemoryProposal } from "../lib/types";
 
@@ -33,7 +33,31 @@ export function TeachView() {
     }
   }
 
-  useEffect(() => { void reload(); }, []);
+  useEffect(() => {
+    let disposed = false;
+    let retry: number | undefined;
+    const controller = new AbortController();
+    void reload();
+    async function connect() {
+      try {
+        await streamEvents((raw: unknown) => {
+          const event = raw as {type?:string;payload?:{type?:string}};
+          if (event.type === "agent_run" && event.payload?.type === "memory_proposal") {
+            void reload();
+          }
+        }, controller.signal);
+      } catch {
+        // Reconnect unless this panel has unmounted.
+      }
+      if (!disposed) retry = window.setTimeout(() => void connect(), 1500);
+    }
+    void connect();
+    return () => {
+      disposed = true;
+      controller.abort();
+      if (retry !== undefined) window.clearTimeout(retry);
+    };
+  }, []);
 
   async function propose() {
     if (!content.trim()) return;
