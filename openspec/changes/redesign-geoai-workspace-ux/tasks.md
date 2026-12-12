@@ -3,9 +3,9 @@
 > Implementation checklist. Check only work that is implemented and verified. CI evidence: [run 48964958020](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48964958020).
 
 ## 0. Baseline and protocol discovery
-- [x] 0.1 Run `openspec validate redesign-geoai-workspace-ux --strict` in CI. **PASS:** run [48964958020](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48964958020).
+- [x] 0.1 Run `openspec validate redesign-geoai-workspace-ux --strict` in CI. **PASS:** run [48966565331](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48966565331).
 - [x] 0.2 Inspect React shell, ChatRail, API client, Agent SSE/core, EventBus, JobRegistry, SQLite migrations and existing acquisition/knowledge/skills views.
-- [x] 0.3 Capture pre-change baseline against the exact PR base SHA in CI. **PASS:** Ruff + 107 Python tests; TypeScript + 11 Vitest tests + production build, run [48964958020](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48964958020).
+- [x] 0.3 Capture pre-change baseline against the exact PR base SHA in CI. **PASS:** Ruff + 107 Python tests; TypeScript + 11 Vitest tests + production build, run [48966565331](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48966565331).
 - [x] 0.4 Inspect JobRegistry submit call sites and define migration/retention compatibility against workspace fixtures.
 
 ## 1. Durable Agent runs and jobs
@@ -16,7 +16,7 @@
 - [x] 1.5 Add monotonic event sequences; persist before broadcast and replay before switching to live events.
 - [x] 1.6 Reconcile pending/running jobs and runs at startup; mark interrupted work and expire pending operation approvals with stable codes.
 - [x] 1.7 Propagate cancellation to Agent tasks and linked child jobs; use cooperative cancellation checks in blockwise raster workers and guard terminal transitions.
-- [x] 1.8 Cover persistence, event replay/pagination, client disconnect, restart reconciliation, cancellation, retention, redaction and child-job cancellation. **PASS:** 132 Python tests.
+- [x] 1.8 Cover persistence, event replay/pagination, client disconnect, restart reconciliation, cancellation, retention, redaction and child-job cancellation. **PASS:** 137 Python tests; run [48966565331](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48966565331).
 
 ## 2. Vercel AI SDK streaming adapter
 - [x] 2.1 Pin compatible `ai` / `@ai-sdk/react` dependencies and commit the Bun lockfile.
@@ -51,8 +51,8 @@
 
 ## 6. Verification and delivery
 - [x] 6.1 Run Python tests and Ruff in CI. **PASS:** 132 tests; lint passed.
-- [x] 6.2 Run TypeScript, Vitest and production build in CI. **PASS:** 11 Vitest tests; typecheck/build passed.
-- [x] 6.3 Add deterministic Playwright coverage for responsive layout, acquisition AOI, Skills validation/approval, Memory/operation approvals and Agent timeline/progress. **PASS:** 11 browser tests (10 mocked-gateway + 1 real FastAPI / mock-LLM scenario).
+- [x] 6.2 Run TypeScript, Vitest and production build in CI. **PASS:** 11 Vitest tests; typecheck/build passed, run [48966565331](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48966565331).
+- [x] 6.3 Add deterministic Playwright coverage for responsive layout, acquisition AOI, Skills validation/approval, Memory/operation approvals and Agent timeline/progress. **PASS:** 11 browser tests (10 mocked-gateway + 1 real FastAPI / mock-LLM scenario), run [48966565331](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48966565331).
 - [x] 6.4 Add Playwright refresh/replay and Stop/cancellation scenarios; verify real FastAPI provider streaming and persisted event replay with a deterministic mock LLM.
 - [x] 6.5 Review the full PR diff for security, cancellation races, persistence/replay, compatibility and UI regressions. No blocking issue found in the reviewed scope.
 - [ ] 6.6 Run a separately labelled live MPC archive and user-local-data smoke test. **USER-OWNED:** the user will run this on their own machine with their real data; remote CI uses isolated deterministic fixtures only.
