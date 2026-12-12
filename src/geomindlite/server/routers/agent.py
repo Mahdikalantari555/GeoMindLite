@@ -31,25 +31,44 @@ class ChatBody(BaseModel):
 
 def _sanitize_tool_value(value: Any, depth: int = 0) -> Any:
     if depth > 4:
-        return str(value)[:160]
+        return "[truncated]"
     if isinstance(value, dict):
         hidden = {
-            "path", "source_path", "directory", "workspace_path", "absolute_path",
-            "token", "secret", "api_key", "authorization", "headers",
+            "path", "file_path", "filepath", "source_path", "sourcepath",
+            "directory", "directory_path", "directorypath", "workspace_path",
+            "workspacepath", "workspace_root", "root", "root_path",
+            "absolute_path", "absolutepath", "output_path", "outputpath",
+            "cache_path", "cache_dir", "local_path", "db_path",
+            "database_path", "token", "access_token", "refresh_token",
+            "secret", "client_secret", "api_key", "apikey", "password",
+            "authorization", "headers",
         }
-        return {
-            str(key)[:80]: _sanitize_tool_value(item, depth + 1)
-            for key, item in list(value.items())[:30]
-            if str(key).lower() not in hidden
-        }
+        sanitized = {}
+        for key, item in list(value.items())[:30]:
+            key_text = str(key)
+            normalized = re.sub(
+                r"(?<!^)(?=[A-Z])", "_", key_text
+            ).lower().replace("-", "_")
+            if normalized not in hidden:
+                sanitized[key_text[:80]] = _sanitize_tool_value(item, depth + 1)
+        return sanitized
     if isinstance(value, (list, tuple)):
         return [_sanitize_tool_value(item, depth + 1) for item in value[:20]]
     if isinstance(value, str):
-        return value[:500]
+        redacted = re.sub(
+            r"(?<![A-Za-z0-9:/])/(?:[^\s\"'<>]+/)*[^\s\"'<>]*",
+            "[redacted-path]",
+            value,
+        )
+        redacted = re.sub(
+            r"(?<![A-Za-z0-9])([A-Za-z]:\\(?:[^\s\\]+\\)*[^\s\\]*)",
+            "[redacted-path]",
+            redacted,
+        )
+        return redacted[:500]
     if value is None or isinstance(value, (int, float, bool)):
         return value
-    return str(value)[:200]
-
+    return f"[{type(value).__name__}]"
 
 def _sanitize_tool_result(value: Any) -> str:
     if not isinstance(value, str):

@@ -873,7 +873,10 @@ async def test_tool_event_results_are_bounded_and_redact_workspace_paths():
     assert sanitized["nested"]["count"] == 3
     assert len(sanitized["nested"]["items"][0]) == 500
 
-    from geomindlite.server.routers.agent import _sanitize_tool_result
+    from geomindlite.server.routers.agent import (
+        _sanitize_tool_result,
+        _sanitize_tool_value,
+    )
 
     encoded = _sanitize_tool_result(json.dumps({
         "job_id": "job-1",
@@ -886,3 +889,11 @@ async def test_tool_event_results_are_bounded_and_redact_workspace_paths():
     assert persisted["status"] == "running"
     assert "source_path" not in persisted
     assert "workspace_path" not in persisted["metadata"]
+
+    deep = {
+        "a": {"b": {"c": {"d": {"filePath": "/private/workspace/secret.tif"}}}}
+    }
+    assert "/private/workspace" not in repr(_sanitize_tool_value(deep))
+    assert _sanitize_tool_value("Failed at /private/workspace/data.tif") == (
+        "Failed at [redacted-path]"
+    )
