@@ -23,6 +23,8 @@ function Shell() {
   const [mobileSurface, setMobileSurface] = useState<Surface>("map");
   const [workspaceWidth, setWorkspaceWidth] = useState(320);
   const [agentWidth, setAgentWidth] = useState(384);
+  const [workspaceCollapsed, setWorkspaceCollapsed] = useState(false);
+  const [agentCollapsed, setAgentCollapsed] = useState(false);
   const drag = useRef<DragState | null>(null);
   const { state, dispatch } = useStore();
   const drawStateRef = useRef(state.drawPoints);
@@ -140,42 +142,103 @@ function Shell() {
         ))}
       </nav>
 
-      <div className="hidden min-h-0 flex-1 md:flex">
-        <div style={{ width: workspaceWidth, flex: "0 0 auto" }}>{workspace}</div>
-        <div
-          role="separator"
-          aria-label="Resize workspace panel"
-          aria-orientation="vertical"
-          aria-valuenow={workspaceWidth}
-          tabIndex={0}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowRight") setWorkspaceWidth((value) => Math.min(520, value + 16));
-            if (event.key === "ArrowLeft") setWorkspaceWidth((value) => Math.max(248, value - 16));
-          }}
-          onPointerDown={(event) => beginResize("workspace", event)}
-          onPointerMove={resize}
-          onPointerUp={endResize}
-          onPointerCancel={endResize}
-          className="w-1 shrink-0 cursor-col-resize touch-none bg-neutral-800 hover:bg-emerald-600"
-        />
-        {mapSurface}
-        <div
-          role="separator"
-          aria-label="Resize Agent panel"
-          aria-orientation="vertical"
-          aria-valuenow={agentWidth}
-          tabIndex={0}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowRight") setAgentWidth((value) => Math.max(300, value - 16));
-            if (event.key === "ArrowLeft") setAgentWidth((value) => Math.min(560, value + 16));
-          }}
-          onPointerDown={(event) => beginResize("agent", event)}
-          onPointerMove={resize}
-          onPointerUp={endResize}
-          onPointerCancel={endResize}
-          className="w-1 shrink-0 cursor-col-resize touch-none bg-neutral-800 hover:bg-emerald-600"
-        />
-        <div style={{ width: agentWidth, flex: "0 0 auto" }}>{agent}</div>
+      <div className="hidden min-h-0 flex-1 flex-col md:flex">
+        <nav aria-label="Panel controls" className="flex shrink-0 items-center justify-end gap-2 border-b border-neutral-800 bg-neutral-950 px-3 py-1.5">
+          <button
+            aria-expanded={!workspaceCollapsed}
+            onClick={() => setWorkspaceCollapsed((value) => !value)}
+            className="rounded px-2 py-1 text-[11px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
+          >
+            {workspaceCollapsed ? "Show Workspace" : "Hide Workspace"}
+          </button>
+          <button
+            aria-expanded={!agentCollapsed}
+            onClick={() => setAgentCollapsed((value) => !value)}
+            className="rounded px-2 py-1 text-[11px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
+          >
+            {agentCollapsed ? "Show Agent" : "Hide Agent"}
+          </button>
+          <button
+            onClick={() => {
+              setWorkspaceWidth(320);
+              setAgentWidth(384);
+              setWorkspaceCollapsed(false);
+              setAgentCollapsed(false);
+            }}
+            className="rounded px-2 py-1 text-[11px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
+          >
+            Reset layout
+          </button>
+        </nav>
+        <div className="flex min-h-0 flex-1">
+          {workspaceCollapsed ? (
+            <aside aria-label="Workspace collapsed" className="flex w-10 shrink-0 items-start justify-center border-e border-neutral-800 bg-neutral-900/40 pt-3">
+              <button
+                title="Expand Workspace"
+                aria-label="Expand Workspace"
+                onClick={() => setWorkspaceCollapsed(false)}
+                className="rounded px-2 py-2 text-xs text-neutral-400 hover:bg-neutral-800"
+                style={{ writingMode: "vertical-rl" }}
+              >Workspace</button>
+            </aside>
+          ) : (
+            <>
+              <div style={{ width: workspaceWidth, flex: "0 0 auto" }}>{workspace}</div>
+              <div
+                role="separator"
+                aria-label="Resize workspace panel"
+                aria-orientation="vertical"
+                aria-valuenow={workspaceWidth}
+                aria-valuemin={248}
+                aria-valuemax={520}
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowRight") setWorkspaceWidth((value) => Math.min(520, value + 16));
+                  if (event.key === "ArrowLeft") setWorkspaceWidth((value) => Math.max(248, value - 16));
+                }}
+                onPointerDown={(event) => beginResize("workspace", event)}
+                onPointerMove={resize}
+                onPointerUp={endResize}
+                onPointerCancel={endResize}
+                className="w-1 shrink-0 cursor-col-resize touch-none bg-neutral-800 hover:bg-emerald-600"
+              />
+            </>
+          )}
+          {mapSurface}
+          {agentCollapsed ? (
+            <aside aria-label="Agent collapsed" className="flex w-10 shrink-0 items-start justify-center border-s border-neutral-800 bg-neutral-900/40 pt-3">
+              <button
+                title="Expand Agent"
+                aria-label="Expand Agent"
+                onClick={() => setAgentCollapsed(false)}
+                className="rounded px-2 py-2 text-xs text-neutral-400 hover:bg-neutral-800"
+                style={{ writingMode: "vertical-rl" }}
+              >Agent</button>
+            </aside>
+          ) : (
+            <>
+              <div
+                role="separator"
+                aria-label="Resize Agent panel"
+                aria-orientation="vertical"
+                aria-valuenow={agentWidth}
+                aria-valuemin={300}
+                aria-valuemax={560}
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowRight") setAgentWidth((value) => Math.max(300, value - 16));
+                  if (event.key === "ArrowLeft") setAgentWidth((value) => Math.min(560, value + 16));
+                }}
+                onPointerDown={(event) => beginResize("agent", event)}
+                onPointerMove={resize}
+                onPointerUp={endResize}
+                onPointerCancel={endResize}
+                className="w-1 shrink-0 cursor-col-resize touch-none bg-neutral-800 hover:bg-emerald-600"
+              />
+              <div style={{ width: agentWidth, flex: "0 0 auto" }}>{agent}</div>
+            </>
+          )}
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 md:hidden">
