@@ -29,6 +29,28 @@ class ChatBody(BaseModel):
     conversation_id: str | None = None
 
 
+def _sanitize_tool_value(value: Any, depth: int = 0) -> Any:
+    if depth > 4:
+        return str(value)[:160]
+    if isinstance(value, dict):
+        hidden = {
+            "path", "source_path", "directory", "workspace_path", "absolute_path",
+            "token", "secret", "api_key", "authorization", "headers",
+        }
+        return {
+            str(key)[:80]: _sanitize_tool_value(item, depth + 1)
+            for key, item in list(value.items())[:30]
+            if str(key).lower() not in hidden
+        }
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_tool_value(item, depth + 1) for item in value[:20]]
+    if isinstance(value, str):
+        return value[:500]
+    if value is None or isinstance(value, (int, float, bool)):
+        return value
+    return str(value)[:200]
+
+
 def _require_state(request: Request) -> AppState:
     state: AppState = request.app.state.core
     if state.workspace is None:
@@ -84,8 +106,8 @@ async def _start_agent_run(
             safe["arguments"] = {
                 "parameter_names": list(arguments)[:20]
             } if isinstance(arguments, dict) else {}
-        elif safe.get("type") == "tool_result" and isinstance(safe.get("result"), str):
-            safe["result"] = safe["result"][:500]
+        elif safe.get("type") == "tool_result":
+            safe["result"] = _sanitize_tool_value(safe.get("result"))
 
         def append(conn):
             conn.execute(
@@ -121,6 +143,28 @@ async def _start_agent_run(
             ).fetchone())
             if exists is None:
                 await persist_event({"type": "done", "conversation_id": conversation_id})
+
+        async def expire_pending_approvals() -> None:
+            pending = await state.read(lambda conn: [
+                dict(row) for row in conn.execute(
+                    "SELECT id,tool_name FROM agent_approval "
+                    "WHERE run_id=? AND status='pending'",
+                    (run_id,),
+                ).fetchall()
+            ])
+            for approval in pending:
+                changed = await state.write(lambda conn: conn.execute(
+                    "UPDATE agent_approval SET status='expired',resolved_at=? "
+                    "WHERE id=? AND status='pending'",
+                    (time.time(), approval["id"]),
+                ).rowcount)
+                if changed:
+                    await persist_event({
+                        "type": "approval_resolved",
+                        "approval_id": approval["id"],
+                        "tool_name": approval["tool_name"],
+                        "status": "expired",
+                    })
 
         try:
             await state.write(lambda conn: conn.execute(
@@ -162,6 +206,7 @@ async def _start_agent_run(
 
             final_status = await state.write(cancel_if_active)
             if final_status == "cancelled":
+                await expire_pending_approvals()
                 await persist_event({"type": "status", "stage": "cancelled"})
                 exists = await state.read(lambda conn: conn.execute(
                     "SELECT 1 FROM agent_run_event WHERE run_id=? "
@@ -182,6 +227,7 @@ async def _start_agent_run(
                 "WHERE run_id=? AND status IN ('pending','running')",
                 (time.time(), run_id),
             ))
+            await expire_pending_approvals()
             raise
 
         status = "failed" if failed else "completed"
@@ -739,6 +785,7 @@ async def cancel_run(run_id: str, request: Request) -> dict[str, Any]:
         sequence = int(row["last_sequence"])
         payloads = []
         for event in (
+            {"type": "status", "stage": "cancelled"},
             {"type": "error", "code": "run_cancelled"},
             {"type": "done", "conversation_id": row["conversation_id"]},
         ):

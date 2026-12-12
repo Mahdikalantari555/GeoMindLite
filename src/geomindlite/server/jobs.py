@@ -193,8 +193,7 @@ class JobRegistry:
         with self._lock:
             if job.job_id in self._jobs:
                 raise GeoLiteError("job_conflict", "Job ID already exists.", http_status=409)
-            if len(self._jobs) >= self._bound:
-                self._evict_locked()
+            self._evict_locked()
             self._jobs[job.job_id] = job
         try:
             await self._persist(job)

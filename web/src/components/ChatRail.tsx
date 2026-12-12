@@ -91,6 +91,13 @@ function toDisplayMessages(messages: UIMessage[]): ChatMessage[] {
           runId = data.run_id;
         } else if (part.type === "data-agent-status") {
           stage = String(data.stage ?? "Working");
+          if (["completed", "failed", "cancelled"].includes(stage)) {
+            approvals.forEach((approval, index) => {
+              if (approval.status === "pending") {
+                approvals[index] = { ...approval, status: "expired" };
+              }
+            });
+          }
           activity.push({
             id: `status-${String(data.sequence ?? index)}`,
             label: stage.replaceAll("_", " "),

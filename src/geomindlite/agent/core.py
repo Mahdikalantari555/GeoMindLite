@@ -121,6 +121,11 @@ async def _wait_for_approval(state, approval_id: str, run_id: str) -> str:
             "SELECT status FROM agent_run WHERE run_id=?", (run_id,)
         ).fetchone())
         if run is None or run["status"] in terminal:
+            await state.write(lambda conn: conn.execute(
+                "UPDATE agent_approval SET status='expired',resolved_at=? "
+                "WHERE id=? AND status='pending'",
+                (time.time(), approval_id),
+            ))
             return "expired"
         await asyncio.sleep(0.2)
 

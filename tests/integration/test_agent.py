@@ -847,3 +847,24 @@ async def test_rejected_operation_approval_never_executes_tool(app, client, tmp_
             "SELECT COUNT(*) FROM roi WHERE name='Rejected Field'"
         ).fetchone()[0]
     ) == 0
+
+
+def test_tool_event_results_are_bounded_and_redact_workspace_paths():
+    from geomindlite.server.routers.agent import _sanitize_tool_value
+
+    sanitized = _sanitize_tool_value({
+        "path": "/private/workspace/source.tif",
+        "content": "x" * 1200,
+        "nested": {
+            "source_path": "/private/another.tif",
+            "count": 3,
+            "items": ["y" * 700],
+        },
+        "token": "should-not-be-persisted",
+    })
+    assert "path" not in sanitized
+    assert "token" not in sanitized
+    assert len(sanitized["content"]) == 500
+    assert "source_path" not in sanitized["nested"]
+    assert sanitized["nested"]["count"] == 3
+    assert len(sanitized["nested"]["items"][0]) == 500
