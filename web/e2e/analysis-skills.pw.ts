@@ -163,7 +163,7 @@ test("Skills tab drafts, validates, saves and runs a workflow", async ({ page })
   await page.getByPlaceholder("Describe the geospatial workflow…").fill("Calculate NDVI for the current field");
   await page.getByRole("button", { name: "Generate draft" }).click();
   await expect(page.getByText("Visual workflow editor")).toBeVisible();
-  await page.getByLabel("Index").selectOption("savi");
+  await page.locator('select[aria-label="Index"]').selectOption("savi");
   await page.getByLabel("Soil factor").fill("0.6");
   await page.getByRole("button", { name: "Validate and save version" }).click();
   await expect(page.getByText("Field health check").first()).toBeVisible();
@@ -195,7 +195,7 @@ test("Teach Agent requires approval before activating Memory", async ({ page }) 
   await expect(page.getByText("Pending approval")).toBeVisible();
   await expect(page.getByText("Prefer field-relative phenology stages.").first()).toBeVisible();
   await page.getByRole("button", { name: "Approve Memory" }).click();
-  await expect(page.getByText("Approved Memory")).toBeVisible();
+  await expect(page.getByText("Approved Memory", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Edit" }).click();
   await page.locator("textarea").last().fill("Prefer phenology-stage normalized comparisons.");
   await page.getByRole("button", { name: "Save" }).click();
@@ -208,7 +208,7 @@ test("Agent timeline displays durable child-job progress and elapsed time", asyn
   await page.getByPlaceholder("Ask the agent…").fill("Calculate raster statistics.");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("The raster analysis completed.")).toBeVisible();
-  await expect(page.getByText(/Activity timeline/)).toBeVisible();
+  await page.getByText(/Activity timeline/).click();
   await expect(page.getByText("100% · complete")).toBeVisible();
 });
 
