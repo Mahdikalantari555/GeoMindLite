@@ -300,9 +300,7 @@ MIGRATIONS: tuple[Migration, ...] = (
             CREATE TABLE IF NOT EXISTS background_job (
                 job_id TEXT PRIMARY KEY,
                 kind TEXT NOT NULL,
-                status TEXT NOT NULL CHECK (
-                    status IN ('pending','running','succeeded','failed','cancelled')
-                ),
+                status TEXT NOT NULL CHECK (status IN ('pending','running','succeeded','failed','cancelled')),
                 progress REAL NOT NULL DEFAULT 0,
                 stage TEXT,
                 result TEXT,
@@ -312,10 +310,8 @@ MIGRATIONS: tuple[Migration, ...] = (
                 updated_at REAL NOT NULL
             )
             """,
-            "CREATE INDEX IF NOT EXISTS idx_background_job_created "
-            "ON background_job(created_at DESC)",
-            "CREATE INDEX IF NOT EXISTS idx_background_job_status "
-            "ON background_job(status, updated_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_background_job_created ON background_job(created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_background_job_status ON background_job(status, updated_at DESC)",
         ),
     ),
 )

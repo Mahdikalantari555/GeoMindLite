@@ -189,9 +189,7 @@ class JobRegistry:
             return
         result_json = None
         if job.is_terminal and job.result is not None:
-            result_json = json.dumps(
-                job.result, ensure_ascii=False, separators=(",", ":"), default=str
-            )
+            result_json = json.dumps(job.result, ensure_ascii=False, separators=(",", ":"), default=str)
             if len(result_json.encode("utf-8")) > _RESULT_LIMIT:
                 result_json = json.dumps({"error_code": "job_result_too_large"})
                 job.error_code = job.error_code or "job_result_too_large"
@@ -206,9 +204,7 @@ class JobRegistry:
             VALUES (?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(job_id) DO UPDATE SET
               status=excluded.status, progress=excluded.progress, stage=excluded.stage,
-              result=excluded.result, error_code=excluded.error_code,
-              updated_at=excluded.updated_at
-            """,
+              result=excluded.result, error_code=excluded.error_code, updated_at=excluded.updated_at""",
             values,
         )))
 
