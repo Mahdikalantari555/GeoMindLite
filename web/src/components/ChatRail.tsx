@@ -113,7 +113,7 @@ function toDisplayMessages(messages: UIMessage[]): ChatMessage[] {
           });
         }
       }
-      return { role: message.role, text, stage, activity, runId };
+      return { role: message.role as "user" | "assistant", text, stage, activity, runId };
     });
 }
 

@@ -206,7 +206,9 @@ async def ui_chat(body: UIChatBody, request: Request) -> StreamingResponse:
         if isinstance(part, dict) and part.get("type") == "text"
     ).strip()
     if not message_text:
-        raise GeoLiteError("empty_message", "A non-empty user text message is required.", http_status=400)
+        raise GeoLiteError(
+            "empty_message", "A non-empty user text message is required.", http_status=400
+        )
 
     conversation_id, run_id, queue = await _start_agent_run(
         state, ChatBody(message=message_text, conversation_id=body.conversation_id)
