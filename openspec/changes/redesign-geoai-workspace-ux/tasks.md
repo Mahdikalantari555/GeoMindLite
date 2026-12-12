@@ -33,12 +33,14 @@
 - [x] 3.4 Wire Stop to backend cancellation, including linked child jobs; do not fabricate ETA or expose hidden reasoning.
 - [x] 3.5 Preserve historical conversation rendering and legacy SSE event compatibility.
 
-## 4. Workspace and GIS UX
-- [x] 4.1 Add responsive Workspace/Map/Agent surfaces with resizable/collapsible panels and persisted layout preferences.
-- [x] 4.2 Add Layer Manager visibility/order, rename, remove, zoom-to, metadata and persistent raster opacity/palette/stretch controls.
-- [x] 4.3 Expose the existing RGB raster renderer with validated distinct source-band assignment; vector symbology remains unsupported by the raster-only layer model.
-- [x] 4.4 Add selectable AOI, sensor/date/filter controls, result preview and effective-query review. Cloud-cover filtering is explicitly client-side.
-- [x] 4.5 Keep document ingest/search/Q&A in Knowledge/Library, separate from Teach Agent.
+## 4. Project and GIS UX
+- [x] 4.1 Rename the user-facing workspace panel to Project while retaining internal storage/API compatibility.
+- [x] 4.2 Initialize a persistent Default Project automatically on first launch; manual project creation is not required for normal use.
+- [x] 4.3 Add responsive Project/Map/Agent surfaces with resizable/collapsible panels and persisted layout preferences.
+- [x] 4.4 Add Layer Manager visibility/order, rename, remove, zoom-to, metadata and persistent raster opacity/palette/stretch controls.
+- [x] 4.5 Expose the existing RGB raster renderer with validated distinct source-band assignment; vector symbology remains unsupported by the raster-only layer model.
+- [x] 4.6 Add selectable AOI, sensor/date/filter controls, result preview and effective-query review. Cloud-cover filtering is explicitly client-side.
+- [x] 4.7 Keep document ingest/search/Q&A in Knowledge/Library, separate from Teach Agent.
 
 ## 5. Teach Agent
 - [x] 5.1 Add typed Memory proposal/approval and CRUD contracts, distinct from executable Skills.
@@ -52,4 +54,4 @@
 - [x] 6.3 Add deterministic Playwright coverage for responsive layout, acquisition AOI, Skills validation/approval, Memory/operation approvals and Agent timeline/progress. **PASS:** 11 browser tests (10 mocked-gateway + 1 real FastAPI / mock-LLM scenario).
 - [x] 6.4 Add Playwright refresh/replay and Stop/cancellation scenarios; verify real FastAPI provider streaming and persisted event replay with a deterministic mock LLM.
 - [x] 6.5 Review the full PR diff for security, cancellation races, persistence/replay, compatibility and UI regressions. No blocking issue found in the reviewed scope.
-- [ ] 6.6 Run a separately labelled live MPC archive and user-local-data smoke test. **BLOCKED:** the archive/user workspace is not available to this remote session; the deterministic CI workspace is not a substitute.
+- [ ] 6.6 Run a separately labelled live MPC archive and user-local-data smoke test. **USER-OWNED:** the user will run this on their own machine with their real data; remote CI uses isolated deterministic fixtures only.
