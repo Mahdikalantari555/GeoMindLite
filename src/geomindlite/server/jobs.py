@@ -209,17 +209,28 @@ class JobRegistry:
             job.error_code, job.correlation_id, job.created_at, job.updated_at,
         )
         db = self._db
-        await to_thread.run_sync(lambda: db.write(lambda conn: conn.execute(
-            """INSERT INTO background_job
-            (job_id,kind,status,progress,stage,result,error_code,correlation_id,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(job_id) DO UPDATE SET
-              status=excluded.status, progress=excluded.progress, stage=excluded.stage,
-              result=excluded.result, error_code=excluded.error_code,
-              updated_at=excluded.updated_at
-            """,
-            values,
-        )))
+
+        def persist(conn) -> None:
+            conn.execute(
+                """INSERT INTO background_job
+                (job_id,kind,status,progress,stage,result,error_code,correlation_id,created_at,updated_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(job_id) DO UPDATE SET
+                  status=excluded.status, progress=excluded.progress, stage=excluded.stage,
+                  result=excluded.result, error_code=excluded.error_code,
+                  updated_at=excluded.updated_at
+                """,
+                values,
+            )
+            conn.execute(
+                "DELETE FROM background_job WHERE status IN ('succeeded','failed','cancelled') "
+                "AND job_id NOT IN (SELECT job_id FROM background_job "
+                "WHERE status IN ('succeeded','failed','cancelled') "
+                "ORDER BY updated_at DESC LIMIT ?)",
+                (self._bound,),
+            )
+
+        await to_thread.run_sync(lambda: db.write(persist))
 
     def _publish(self, job: Job) -> None:
         self._bus.publish(job.event())

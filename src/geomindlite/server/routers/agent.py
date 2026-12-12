@@ -200,7 +200,10 @@ async def get_run(run_id: str, request: Request) -> dict[str, Any]:
 
 @router.get("/runs/{run_id}/events")
 async def replay_run_events(
-    run_id: str, request: Request, after: int = Query(default=0, ge=0)
+    run_id: str,
+    request: Request,
+    after: int = Query(default=0, ge=0),
+    limit: int = Query(default=500, ge=1, le=1000),
 ) -> StreamingResponse:
     state = _require_state(request)
     queue = state.bus.subscribe()
@@ -210,8 +213,8 @@ async def replay_run_events(
         ).fetchone(),
         [dict(row) for row in conn.execute(
             "SELECT sequence,payload FROM agent_run_event "
-            "WHERE run_id=? AND sequence>? ORDER BY sequence",
-            (run_id, after),
+            "WHERE run_id=? AND sequence>? ORDER BY sequence LIMIT ?",
+            (run_id, after, limit),
         ).fetchall()],
     ))
     if run is None:

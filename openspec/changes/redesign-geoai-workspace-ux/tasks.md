@@ -11,10 +11,10 @@
 ## 1. Durable Agent runs and jobs
 - [x] 1.1 Add append-only SQLite migration for durable background-job records and indexes; Agent run/event tables remain outstanding.
 - [x] 1.2 Persist job records and bounded terminal results through the existing single-writer storage facade.
-- [ ] 1.3 Refactor Agent execution ownership so HTTP client disconnect does not cancel the run.
-- [ ] 1.4 Add run list/detail/cancel and event replay endpoints with workspace-scoped validation and bounded pagination.
-- [ ] 1.5 Add monotonically increasing event sequence IDs; persist before broadcast and replay before switching to live events.
-- [ ] 1.6 Reconcile pending/running jobs and runs at startup; mark non-resumable work interrupted with stable codes.
+- [x] 1.3 Refactor Agent execution ownership so HTTP client disconnect does not cancel the run.
+- [x] 1.4 Add run list/detail/cancel and event replay endpoints with workspace-scoped validation and bounded pagination.
+- [x] 1.5 Add monotonically increasing event sequence IDs; persist before broadcast and replay before switching to live events.
+- [x] 1.6 Reconcile pending/running jobs and runs at startup; mark non-resumable work interrupted with stable codes.
 - [ ] 1.7 Propagate cancellation to Agent tasks and cancellable child jobs; ensure terminal state is persisted exactly once.
 - [ ] 1.8 Add tests for persistence, event ordering, reconnect, client disconnect, restart reconciliation, cancellation, retention and redaction.
 
