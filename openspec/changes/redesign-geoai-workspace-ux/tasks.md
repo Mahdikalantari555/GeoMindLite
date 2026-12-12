@@ -5,7 +5,7 @@
 ## 0. Baseline and protocol discovery
 - [x] 0.1 Run `openspec validate redesign-geoai-workspace-ux --strict` in CI. **PASS:** run [48966565331](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48966565331).
 - [x] 0.2 Inspect React shell, ChatRail, API client, Agent SSE/core, EventBus, JobRegistry, SQLite migrations and existing acquisition/knowledge/skills views.
-- [x] 0.3 Capture pre-change baseline against the exact PR base SHA in CI. **PASS:** Ruff + 107 Python tests; TypeScript + 11 Vitest tests + production build, run [48966565331](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48966565331).
+- [x] 0.3 Capture pre-change baseline against the exact PR base SHA in CI. **PASS:** base SHA regression run [48966368053](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48966368053): Ruff + 107 Python tests; TypeScript + 11 Vitest tests + production build.
 - [x] 0.4 Inspect JobRegistry submit call sites and define migration/retention compatibility against workspace fixtures.
 
 ## 1. Durable Agent runs and jobs
@@ -50,7 +50,7 @@
 - [x] 5.4 Add chat-to-teaching proposal flow; Memory requires explicit approval and Skill drafts are not saved/executed automatically.
 
 ## 6. Verification and delivery
-- [x] 6.1 Run Python tests and Ruff in CI. **PASS:** 132 tests; lint passed.
+- [x] 6.1 Run Python tests and Ruff in CI. **PASS:** 137 tests; lint passed, run [48966565331](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48966565331).
 - [x] 6.2 Run TypeScript, Vitest and production build in CI. **PASS:** 11 Vitest tests; typecheck/build passed, run [48966565331](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48966565331).
 - [x] 6.3 Add deterministic Playwright coverage for responsive layout, acquisition AOI, Skills validation/approval, Memory/operation approvals and Agent timeline/progress. **PASS:** 11 browser tests (10 mocked-gateway + 1 real FastAPI / mock-LLM scenario), run [48966565331](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48966565331).
 - [x] 6.4 Add Playwright refresh/replay and Stop/cancellation scenarios; verify real FastAPI provider streaming and persisted event replay with a deterministic mock LLM.
