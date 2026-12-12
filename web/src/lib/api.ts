@@ -124,6 +124,7 @@ export const api = {
 
   getJob: (jobId: string) => request<Job>(`/api/v1/jobs/${jobId}`),
   listJobs: (limit=50) => request<{jobs:Job[]}>(`/api/v1/jobs?limit=${limit}`).then(r=>r.jobs),
+  waitForJob: (jobId:string, onUpdate?:(job:Job)=>void) => waitForJob(jobId,onUpdate),
   cancelAgentRun: (runId: string) => request<{run_id:string;status:string;error_code:string|null}>(`/api/v1/agent/runs/${encodeURIComponent(runId)}/cancel`,{method:"POST"}),
   listAgentRuns: (limit=50) => request<{runs:AgentRun[]}>(`/api/v1/agent/runs?limit=${limit}`),
   listMemories: (includeDisabled=true) => request<{memories:MemoryItem[]}>(`/api/v1/agent/memories?include_disabled=${includeDisabled}`).then(r=>r.memories),
@@ -201,6 +202,7 @@ export async function streamChat(
 export async function streamEvents(
   onEvent: (event: unknown) => void,
   signal?: AbortSignal,
+  onConnected?: () => void,
 ): Promise<void> {
   const headers: Record<string, string> = {};
   const bearer = token();
@@ -209,9 +211,96 @@ export async function streamEvents(
   if (!response.ok || !response.body) {
     throw new ApiError("events_unavailable", `Event stream failed (HTTP ${response.status})`, response.status);
   }
+  onConnected?.();
   await readSseStream(response.body, (payload) => {
     try { onEvent(JSON.parse(payload)); } catch { /* ignore malformed event frames */ }
   });
+}
+
+/** Wait for a job using persisted gateway events, reconnecting if the event stream drops. */
+export async function waitForJob(
+  jobId: string,
+  onUpdate?: (job: Job) => void,
+): Promise<Job> {
+  let current = await api.getJob(jobId);
+  onUpdate?.(current);
+  if (["succeeded", "failed", "cancelled"].includes(current.status)) return current;
+
+  const controller = new AbortController();
+  let settled = false;
+  let resolveResult!: (job: Job) => void;
+  let rejectResult!: (error: Error) => void;
+  const result = new Promise<Job>((resolve, reject) => {
+    resolveResult = resolve;
+    rejectResult = reject;
+  });
+  const timeout = window.setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    controller.abort();
+    rejectResult(new Error("Job wait timed out."));
+  }, 10 * 60 * 1000);
+
+  const finishIfTerminal = async () => {
+    if (settled) return;
+    try {
+      const latest = await api.getJob(jobId);
+      if (!["succeeded", "failed", "cancelled"].includes(latest.status)) return;
+      settled = true;
+      onUpdate?.(latest);
+      resolveResult(latest);
+      controller.abort();
+    } catch (error) {
+      if (!settled) {
+        settled = true;
+        rejectResult(error instanceof Error ? error : new Error(String(error)));
+        controller.abort();
+      }
+    }
+  };
+
+  const connect = async () => {
+    while (!settled) {
+      try {
+        await streamEvents((raw) => {
+          const event = raw as {
+            type?: string;
+            job_id?: string;
+            status?: Job["status"];
+            progress?: number;
+            stage?: string | null;
+            error_code?: string | null;
+          };
+          if (event.type !== "job" || event.job_id !== jobId) return;
+          current = {
+            ...current,
+            status: event.status ?? current.status,
+            progress: event.progress ?? current.progress,
+            stage: event.stage ?? current.stage,
+            error_code: event.error_code ?? current.error_code,
+            updated_at: Date.now() / 1000,
+          };
+          onUpdate?.(current);
+          if (["succeeded", "failed", "cancelled"].includes(current.status)) {
+            void finishIfTerminal();
+          }
+        }, controller.signal, () => { void finishIfTerminal(); });
+      } catch (error) {
+        if (settled || controller.signal.aborted) break;
+      }
+      if (!settled) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      }
+    }
+  };
+
+  void connect();
+  try {
+    return await result;
+  } finally {
+    window.clearTimeout(timeout);
+    controller.abort();
+  }
 }
 
 /** Reconnect to a durable Agent run and replay events after the supplied sequence. */

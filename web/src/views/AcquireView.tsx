@@ -74,18 +74,11 @@ export function AcquireView(props: { map: MapHandle | null }) {
         ...prev,
         [scene.scene_id]: { job_id, kind: "scene-download", status: "running", progress: 0, stage: null, error_code: null },
       }));
-      const poll = setInterval(async () => {
-        try {
-          const job = await api.getJob(job_id);
-          setDownloads((prev) => ({ ...prev, [scene.scene_id]: job }));
-          if (job.status === "succeeded" || job.status === "failed") {
-            clearInterval(poll);
-            await refresh();
-          }
-        } catch {
-          clearInterval(poll);
-        }
-      }, 1000);
+      void api.waitForJob(job_id, (job) => {
+        setDownloads((prev) => ({ ...prev, [scene.scene_id]: job }));
+      }).then(refresh).catch((cause) => {
+        setError(cause instanceof ApiError ? cause.message : String(cause));
+      });
     } catch (e) {
       setError(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e));
     }

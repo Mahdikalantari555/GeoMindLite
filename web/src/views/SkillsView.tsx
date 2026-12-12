@@ -1,7 +1,7 @@
 import {useEffect,useState} from "react";
 import {api,ApiError} from "../lib/api";
 import {Badge,Button,Card,Input,Spinner} from "../components/ui";
-import type {Job,SkillDefinition,SkillRun,UserSkill} from "../lib/types";
+import type {SkillDefinition,SkillRun,UserSkill} from "../lib/types";
 const msg=(e:unknown)=>e instanceof ApiError?e.code+": "+e.message:String(e);
 
 function parseDraft(raw:string):SkillDefinition|null{
