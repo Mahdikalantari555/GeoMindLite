@@ -163,11 +163,13 @@ async def test_geolite_error_code_surfaces(app):
     assert body["error_code"] == "ingest_bad_format"
 
 
-async def test_job_history_survives_registry_restart(app):
+async def test_job_history_survives_registry_restart(app, tmp_path):
     from geomindlite.server.jobs import JobRegistry
 
     core = app.state.core
-    workspace = await core.ensure_workspace()
+    from geomindlite.workspace import create_workspace
+    workspace = create_workspace(tmp_path / "durable-workspace")
+    await core.install_workspace(workspace)
 
     async def work(handle):
         handle.set_progress(0.75, stage="persisted-stage")
@@ -190,11 +192,13 @@ async def test_job_history_survives_registry_restart(app):
     assert recovered["stage"] == "persisted-stage"
 
 
-async def test_restart_marks_orphaned_jobs_interrupted(app):
+async def test_restart_marks_orphaned_jobs_interrupted(app, tmp_path):
     from geomindlite.server.jobs import JobRegistry
 
     core = app.state.core
-    workspace = await core.ensure_workspace()
+    from geomindlite.workspace import create_workspace
+    workspace = create_workspace(tmp_path / "orphaned-workspace")
+    await core.install_workspace(workspace)
     timestamp = 1234567890.0
     await core.write(lambda conn: conn.execute(
         "INSERT INTO background_job (job_id,kind,status,progress,correlation_id,created_at,updated_at) "
