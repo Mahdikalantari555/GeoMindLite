@@ -195,6 +195,23 @@ export function ChatRail(props: { map: MapHandle | null }) {
             return { ...run, activity };
           });
           break;
+        case "memory_proposal":
+          updateRun((run) => ({
+            ...run,
+            stage: "Awaiting your approval",
+            activity: [
+              ...(run.activity ?? []),
+              {
+                id: `memory-proposal-${run.activity?.length ?? 0}-${runStartedAt}`,
+                label: "Memory proposal created",
+                status: "completed",
+                startedAt: Date.now(),
+                finishedAt: Date.now(),
+                detail: `Category: ${event.category} · Proposal: ${event.proposal_id}`,
+              },
+            ],
+          }));
+          break;
         case "map_action": {
           if (event.action === "focus" && event.bounds && props.map) {
             props.map.fitBounds(event.bounds as [number, number, number, number]);

@@ -110,7 +110,32 @@ export type AgentEvent =
       scene_id?: string;
     }
   | { type: "error"; code: string }
+  | { type: "memory_proposal"; proposal_id: string; category: string }
   | { type: "done"; conversation_id: string };
+
+export interface MemoryItem {
+  id: string;
+  category: string;
+  content: string;
+  status: "active" | "disabled";
+  source_run_id: string | null;
+  source_conversation_id: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface MemoryProposal {
+  id: string;
+  category: string;
+  content: string;
+  rationale: string;
+  status: "pending" | "approved" | "rejected";
+  source_run_id: string | null;
+  source_conversation_id: string | null;
+  memory_id: string | null;
+  created_at: number;
+  resolved_at: number | null;
+}
 
 export interface AgentRun {
   run_id: string;

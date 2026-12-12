@@ -8,7 +8,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 from anyio import to_thread
 from fastapi import APIRouter, Query, Request
@@ -115,7 +115,8 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         failed = False
         try:
             async for event in run_chat(
-                state, workspace, conversation_id, body.message, registry=registry
+                state, workspace, conversation_id, body.message,
+                registry=registry, run_id=run_id,
             ):
                 failed = failed or event.get("type") == "error"
                 if event.get("type") == "done":
@@ -174,6 +175,177 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         stream(), media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+class MemoryProposalBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    content: str = Field(min_length=1, max_length=2000)
+    category: str = Field(default="general", min_length=1, max_length=50)
+    rationale: str = Field(default="", max_length=500)
+    conversation_id: str | None = None
+    source_run_id: str | None = None
+
+
+class MemoryUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    content: str | None = Field(default=None, min_length=1, max_length=2000)
+    category: str | None = Field(default=None, min_length=1, max_length=50)
+    status: Literal["active", "disabled"] | None = None
+
+
+@router.get("/memories")
+async def list_memories(request: Request, include_disabled: bool = True):
+    state = _require_state(request)
+    rows = await state.read(lambda conn: [
+        dict(row) for row in conn.execute(
+            "SELECT id,category,content,status,source_run_id,source_conversation_id,"
+            "created_at,updated_at FROM memory_item "
+            + ("" if include_disabled else "WHERE status='active' ")
+            + "ORDER BY updated_at DESC LIMIT 500"
+        ).fetchall()
+    ])
+    return {"memories": rows}
+
+
+@router.patch("/memories/{memory_id}")
+async def update_memory(memory_id: str, body: MemoryUpdateBody, request: Request):
+    state = _require_state(request)
+
+    def update(conn):
+        row = conn.execute("SELECT * FROM memory_item WHERE id=?", (memory_id,)).fetchone()
+        if row is None:
+            raise GeoLiteError("memory_not_found", "Memory was not found.", http_status=404)
+        content = body.content.strip() if body.content is not None else row["content"]
+        category = body.category.strip() if body.category is not None else row["category"]
+        if not content or not category:
+            raise GeoLiteError("invalid_memory", "Memory content and category cannot be blank.")
+        status = body.status or row["status"]
+        conn.execute(
+            "UPDATE memory_item SET content=?,category=?,status=?,updated_at=? WHERE id=?",
+            (content, category, status, time.time(), memory_id),
+        )
+        return dict(conn.execute("SELECT * FROM memory_item WHERE id=?", (memory_id,)).fetchone())
+
+    return await state.write(update)
+
+
+@router.delete("/memories/{memory_id}")
+async def delete_memory(memory_id: str, request: Request):
+    state = _require_state(request)
+
+    def delete(conn):
+        cursor = conn.execute("DELETE FROM memory_item WHERE id=?", (memory_id,))
+        if cursor.rowcount == 0:
+            raise GeoLiteError("memory_not_found", "Memory was not found.", http_status=404)
+        return {"deleted": memory_id}
+
+    return await state.write(delete)
+
+
+@router.get("/memory-proposals")
+async def list_memory_proposals(
+    request: Request, status: Literal["pending", "approved", "rejected"] | None = None
+):
+    state = _require_state(request)
+    rows = await state.read(lambda conn: [
+        dict(row) for row in conn.execute(
+            "SELECT * FROM memory_proposal "
+            + ("WHERE status=? " if status else "")
+            + "ORDER BY created_at DESC LIMIT 500",
+            (status,) if status else (),
+        ).fetchall()
+    ])
+    return {"proposals": rows}
+
+
+@router.post("/memory-proposals", status_code=201)
+async def create_memory_proposal(body: MemoryProposalBody, request: Request):
+    state = _require_state(request)
+    content = body.content.strip()
+    category = body.category.strip()
+    if not content or not category:
+        raise GeoLiteError("invalid_memory", "Memory content and category cannot be blank.")
+    proposal_id = uuid.uuid4().hex[:16]
+    created_at = time.time()
+
+    def create(conn):
+        if body.conversation_id and conn.execute(
+            "SELECT 1 FROM conversation WHERE id=?", (body.conversation_id,)
+        ).fetchone() is None:
+            raise GeoLiteError("conversation_not_found", "Conversation was not found.", http_status=404)
+        if body.source_run_id and conn.execute(
+            "SELECT 1 FROM agent_run WHERE run_id=?", (body.source_run_id,)
+        ).fetchone() is None:
+            raise GeoLiteError("run_not_found", "Agent run was not found.", http_status=404)
+        conn.execute(
+            "INSERT INTO memory_proposal "
+            "(id,category,content,rationale,status,source_run_id,source_conversation_id,created_at) "
+            "VALUES (?,?,?,?,'pending',?,?,?)",
+            (
+                proposal_id, category, content, body.rationale.strip(),
+                body.source_run_id, body.conversation_id, created_at,
+            ),
+        )
+        return dict(conn.execute(
+            "SELECT * FROM memory_proposal WHERE id=?", (proposal_id,)
+        ).fetchone())
+
+    return await state.write(create)
+
+
+@router.post("/memory-proposals/{proposal_id}/approve")
+async def approve_memory_proposal(proposal_id: str, request: Request):
+    state = _require_state(request)
+    memory_id = uuid.uuid4().hex[:16]
+    now = time.time()
+
+    def approve(conn):
+        proposal = conn.execute(
+            "SELECT * FROM memory_proposal WHERE id=?", (proposal_id,)
+        ).fetchone()
+        if proposal is None:
+            raise GeoLiteError("proposal_not_found", "Memory proposal was not found.", http_status=404)
+        if proposal["status"] != "pending":
+            raise GeoLiteError("proposal_resolved", "Memory proposal is already resolved.", http_status=409)
+        conn.execute(
+            "INSERT INTO memory_item "
+            "(id,category,content,status,source_run_id,source_conversation_id,created_at,updated_at) "
+            "VALUES (?,?,?,'active',?,?,?,?)",
+            (
+                memory_id, proposal["category"], proposal["content"],
+                proposal["source_run_id"], proposal["source_conversation_id"], now, now,
+            ),
+        )
+        conn.execute(
+            "UPDATE memory_proposal SET status='approved',memory_id=?,resolved_at=? WHERE id=?",
+            (memory_id, now, proposal_id),
+        )
+        return dict(conn.execute(
+            "SELECT * FROM memory_item WHERE id=?", (memory_id,)
+        ).fetchone())
+
+    return await state.write(approve)
+
+
+@router.post("/memory-proposals/{proposal_id}/reject")
+async def reject_memory_proposal(proposal_id: str, request: Request):
+    state = _require_state(request)
+
+    def reject(conn):
+        row = conn.execute(
+            "SELECT status FROM memory_proposal WHERE id=?", (proposal_id,)
+        ).fetchone()
+        if row is None:
+            raise GeoLiteError("proposal_not_found", "Memory proposal was not found.", http_status=404)
+        if row["status"] != "pending":
+            raise GeoLiteError("proposal_resolved", "Memory proposal is already resolved.", http_status=409)
+        conn.execute(
+            "UPDATE memory_proposal SET status='rejected',resolved_at=? WHERE id=?",
+            (time.time(), proposal_id),
+        )
+        return {"proposal_id": proposal_id, "status": "rejected"}
+
+    return await state.write(reject)
 
 
 @router.get("/runs")

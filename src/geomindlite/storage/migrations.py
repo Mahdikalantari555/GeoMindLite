@@ -352,6 +352,41 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ON agent_run_event(run_id, created_at)",
         ),
     ),
+    Migration(
+        version=9,
+        statements=(
+            """
+            CREATE TABLE IF NOT EXISTS memory_item (
+                id TEXT PRIMARY KEY,
+                category TEXT NOT NULL,
+                content TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('active','disabled')),
+                source_run_id TEXT REFERENCES agent_run(run_id) ON DELETE SET NULL,
+                source_conversation_id TEXT REFERENCES conversation(id) ON DELETE SET NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_memory_item_status "
+            "ON memory_item(status, updated_at DESC)",
+            """
+            CREATE TABLE IF NOT EXISTS memory_proposal (
+                id TEXT PRIMARY KEY,
+                category TEXT NOT NULL,
+                content TEXT NOT NULL,
+                rationale TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected')),
+                source_run_id TEXT REFERENCES agent_run(run_id) ON DELETE SET NULL,
+                source_conversation_id TEXT REFERENCES conversation(id) ON DELETE SET NULL,
+                memory_id TEXT REFERENCES memory_item(id) ON DELETE SET NULL,
+                created_at REAL NOT NULL,
+                resolved_at REAL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_memory_proposal_status "
+            "ON memory_proposal(status, created_at DESC)",
+        ),
+    ),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version if MIGRATIONS else 0

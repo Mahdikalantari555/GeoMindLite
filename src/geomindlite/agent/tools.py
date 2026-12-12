@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import logging
+import time
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +31,8 @@ class AgentContext:
     workspace: Any  # Workspace
     state: Any  # AppState (jobs, embedder cache)
     emit: EmitFn  # SSE event emitter
+    run_id: str | None = None
+    conversation_id: str | None = None
     citation_keys: dict[str, Any] = field(default_factory=dict)  # [S#] → hit
     _key_counter: int = 0
 
@@ -84,6 +88,36 @@ async def tool_memory_search(ctx: AgentContext, args: dict) -> Any:
             }
         )
     return {"results": out, "count": len(out)}
+
+
+async def tool_memory_propose(ctx: AgentContext, args: dict) -> Any:
+    content = args.get("content")
+    category = args.get("category", "general")
+    rationale = args.get("rationale", "")
+    if not isinstance(content, str) or not content.strip() or len(content.strip()) > 2000:
+        raise GeoLiteError("invalid_arguments", "content must contain 1–2000 characters")
+    if not isinstance(category, str) or not category.strip() or len(category.strip()) > 50:
+        raise GeoLiteError("invalid_arguments", "category must contain 1–50 characters")
+    if not isinstance(rationale, str) or len(rationale) > 500:
+        raise GeoLiteError("invalid_arguments", "rationale must be at most 500 characters")
+    proposal_id = uuid.uuid4().hex[:16]
+    created_at = time.time()
+
+    def persist(conn) -> None:
+        conn.execute(
+            "INSERT INTO memory_proposal "
+            "(id,category,content,rationale,status,source_run_id,source_conversation_id,created_at) "
+            "VALUES (?,?,?,?,'pending',?,?,?)",
+            (proposal_id, category.strip(), content.strip(), rationale.strip(),
+             ctx.run_id, ctx.conversation_id, created_at),
+        )
+
+    await to_thread.run_sync(lambda: ctx.workspace.db.write(persist))
+    await ctx.emit({
+        "type": "memory_proposal", "proposal_id": proposal_id,
+        "category": category.strip(),
+    })
+    return {"proposal_id": proposal_id, "status": "pending", "requires_user_approval": True}
 
 
 async def tool_memory_ingest(ctx: AgentContext, args: dict) -> Any:
@@ -479,6 +513,21 @@ def builtin_tools() -> list[ToolSpec]:
             tool_skill_draft,
         ),
 
+        ToolSpec(
+            name="memory_propose",
+            description="Only when the user explicitly asks to remember or save a preference, "
+            "create a pending Memory proposal. It is never approved or saved automatically.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "content": {"type": "string", "minLength": 1, "maxLength": 2000},
+                    "category": {"type": "string", "minLength": 1, "maxLength": 50},
+                    "rationale": {"type": "string", "maxLength": 500},
+                },
+                "required": ["content", "category"],
+            },
+            fn=tool_memory_propose,
+        ),
         ToolSpec(
             name="memory_search",
             description="Search ingested documents and data notes. Results "

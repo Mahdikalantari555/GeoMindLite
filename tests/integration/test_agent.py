@@ -439,3 +439,93 @@ async def test_agent_run_can_be_cancelled_from_gateway(app, client, tmp_path, mo
     assert "run_cancelled" in response.text
     detail = await client.get(f"/api/v1/agent/runs/{run_id}")
     assert detail.json()["status"] == "cancelled"
+
+
+async def test_memory_requires_explicit_approval_and_supports_crud(app, client, tmp_path):
+    workspace = create_workspace(tmp_path / "memory-workspace")
+    await app.state.core.install_workspace(workspace)
+
+    created = await client.post(
+        "/api/v1/agent/memory-proposals",
+        json={
+            "category": "preference",
+            "content": "Prefer Sentinel-2 for vegetation monitoring.",
+            "rationale": "Explicit user preference",
+        },
+    )
+    assert created.status_code == 201
+    proposal = created.json()
+    assert proposal["status"] == "pending"
+    assert (await client.get("/api/v1/agent/memories")).json()["memories"] == []
+
+    approved = await client.post(
+        f"/api/v1/agent/memory-proposals/{proposal['id']}/approve"
+    )
+    assert approved.status_code == 200
+    memory = approved.json()
+    assert memory["status"] == "active"
+    assert memory["content"].startswith("Prefer Sentinel-2")
+
+    disabled = await client.patch(
+        f"/api/v1/agent/memories/{memory['id']}",
+        json={"status": "disabled", "content": "Prefer HLS for monitoring."},
+    )
+    assert disabled.status_code == 200
+    assert disabled.json()["status"] == "disabled"
+    active = await client.get("/api/v1/agent/memories?include_disabled=false")
+    assert active.json()["memories"] == []
+
+    deleted = await client.delete(f"/api/v1/agent/memories/{memory['id']}")
+    assert deleted.status_code == 200
+    assert (await client.get("/api/v1/agent/memories")).json()["memories"] == []
+
+    second = await client.post(
+        "/api/v1/agent/memory-proposals",
+        json={"category": "workflow", "content": "Always preview before downloading."},
+    )
+    proposal_id = second.json()["id"]
+    rejected = await client.post(
+        f"/api/v1/agent/memory-proposals/{proposal_id}/reject"
+    )
+    assert rejected.json()["status"] == "rejected"
+    duplicate = await client.post(
+        f"/api/v1/agent/memory-proposals/{proposal_id}/approve"
+    )
+    assert duplicate.status_code == 409
+
+
+async def test_agent_memory_tool_creates_pending_proposal_only(app, tmp_path):
+    from geomindlite.agent.tools import AgentContext, tool_memory_propose
+
+    workspace = create_workspace(tmp_path / "memory-tool-workspace")
+    await app.state.core.install_workspace(workspace)
+    emitted = []
+
+    async def emit(event):
+        emitted.append(event)
+
+    context = AgentContext(
+        workspace=workspace,
+        state=app.state.core,
+        emit=emit,
+        run_id=None,
+        conversation_id=None,
+    )
+    result = await tool_memory_propose(
+        context,
+        {
+            "category": "preference",
+            "content": "Use field-relative phenology stages.",
+            "rationale": "User explicitly requested this preference.",
+        },
+    )
+    assert result["requires_user_approval"] is True
+    row = await app.state.core.read(lambda conn: conn.execute(
+        "SELECT status,content FROM memory_proposal WHERE id=?",
+        (result["proposal_id"],),
+    ).fetchone())
+    assert row["status"] == "pending"
+    assert emitted[0]["type"] == "memory_proposal"
+    assert await app.state.core.read(
+        lambda conn: conn.execute("SELECT COUNT(*) FROM memory_item").fetchone()[0]
+    ) == 0

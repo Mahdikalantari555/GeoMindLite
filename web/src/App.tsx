@@ -9,10 +9,11 @@ import { AnalysisView } from "./views/AnalysisView";
 import { SkillsView } from "./views/SkillsView";
 import { LayersView } from "./views/LayersView";
 import { JobsView } from "./views/JobsView";
+import { TeachView } from "./views/TeachView";
 import { StoreProvider, useStore } from "./lib/store";
 import { cx } from "./components/ui";
 
-type Tab = "acquire" | "layers" | "knowledge" | "analysis" | "skills" | "jobs" | "settings";
+type Tab = "acquire" | "layers" | "knowledge" | "analysis" | "teach" | "skills" | "jobs" | "settings";
 type Surface = "workspace" | "map" | "agent";
 type DragState = { side: "workspace" | "agent"; startX: number; startWidth: number };
 
@@ -67,6 +68,7 @@ function Shell() {
             ["layers", "Layers"],
             ["knowledge", "Knowledge"],
             ["analysis", "Analysis"],
+            ["teach", "Teach"],
             ["skills", "Skills"],
             ["jobs", "Jobs"],
             ["settings", "Settings"],
