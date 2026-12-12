@@ -128,7 +128,7 @@ async def _start_agent_run(
                 "WHERE run_id=? AND status='pending'",
                 (time.time(), run_id),
             ))
-            await persist_event({"type": "status", "stage": "starting"})
+            await persist_event({"type": "status", "stage": "submitted"})
             async for event in run_chat(
                 state, workspace, conversation_id, body.message,
                 registry=registry, run_id=run_id,
@@ -162,6 +162,7 @@ async def _start_agent_run(
 
             final_status = await state.write(cancel_if_active)
             if final_status == "cancelled":
+                await persist_event({"type": "status", "stage": "cancelled"})
                 exists = await state.read(lambda conn: conn.execute(
                     "SELECT 1 FROM agent_run_event WHERE run_id=? "
                     "AND event_type='error' AND payload LIKE '%run_cancelled%' LIMIT 1",

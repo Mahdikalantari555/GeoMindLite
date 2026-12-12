@@ -122,6 +122,7 @@ async def run_chat(
             )
         except Exception as exc:  # noqa: BLE001 — typed events only
             log.error("agent turn failed", exc_info=exc)
+            await emit_event({"type": "status", "stage": "failed"})
             await emit_event({"type": "error", "code": "agent_failed"})
         finally:
             await emit_event(
@@ -147,7 +148,7 @@ async def _run_turn(
 ) -> None:
     started = time.monotonic()
     tool_calls_used = 0
-    await emit({"type": "status", "stage": "thinking"})
+    await emit({"type": "status", "stage": "interpreting"})
 
     def persist_user_turn(conn) -> None:
         conn.execute(
@@ -193,19 +194,24 @@ async def _run_turn(
         if time.monotonic() - started > _WALL_SECONDS or tool_calls_used >= _MAX_TOOL_CALLS:
             await emit({"type": "status", "stage": "budget-exhausted"})
             break
+        await emit({"type": "status", "stage": "planning"})
         try:
             reply = await chat_call(settings, messages, registry.openai_tools())
         except LLMUnavailable:
             log.warning("agent llm unavailable", exc_info=True)
+            await emit({"type": "status", "stage": "failed"})
             await emit({"type": "error", "code": "llm_unavailable"})
             return
 
         if not reply.tool_calls:
+            await emit({"type": "status", "stage": "synthesizing"})
             final_text = reply.content or "(no content)"
             await _persist_turn(workspace, conversation_id, "assistant", final_text, [])
             await emit({"type": "message", "text": final_text})
+            await emit({"type": "status", "stage": "completed"})
             return
 
+        await emit({"type": "status", "stage": "executing"})
         messages.append(
             {
                 "role": "assistant",
@@ -276,19 +282,21 @@ async def _run_turn(
                 }
             )
 
-    # Budget exhausted (iterations or tool calls): wrap up without tools.
-    await emit({"type": "status", "stage": "budget-exhausted"})
+    # Budget exhausted (iterations or tool calls): synthesize without tools.
+    await emit({"type": "status", "stage": "synthesizing"})
     messages.append(
         {"role": "user", "content": "Budget reached — summarize progress now."}
     )
     try:
         reply = await chat_call(settings, messages, [])
     except LLMUnavailable:
+        await emit({"type": "status", "stage": "failed"})
         await emit({"type": "error", "code": "llm_unavailable"})
         return
     final_text = reply.content or "(no content)"
     await _persist_turn(workspace, conversation_id, "assistant", final_text, [])
     await emit({"type": "message", "text": final_text})
+    await emit({"type": "status", "stage": "completed"})
 
 
 def _load_history(conversation_id: str):
