@@ -4,10 +4,22 @@ import { useStore } from "../lib/store";
 import { Badge, Button, Spinner } from "./ui";
 import type { MapHandle } from "./MapCanvas";
 
+interface ActivityItem {
+  id: string;
+  label: string;
+  status: "running" | "completed";
+  startedAt: number;
+  finishedAt?: number;
+  detail?: string;
+}
+
 interface ChatMessage {
-  role: "user" | "assistant" | "tool" | "error";
+  role: "user" | "assistant" | "error";
   text: string;
-  toolName?: string;
+  stage?: string;
+  activity?: ActivityItem[];
+  startedAt?: number;
+  finishedAt?: number;
 }
 
 export function ChatRail(props: { map: MapHandle | null }) {
@@ -29,43 +41,123 @@ export function ChatRail(props: { map: MapHandle | null }) {
     if (!message || busy) return;
     setInput("");
     dispatch({ type: "chat-busy", busy: true });
-    setMessages((prev) => [...prev, { role: "user", text: message }]);
+    const runStartedAt = Date.now();
+    setMessages((prev) => [
+      ...prev,
+      { role: "user", text: message },
+      { role: "assistant", text: "", stage: "Starting", activity: [], startedAt: runStartedAt },
+    ]);
+
+    const updateRun = (update: (run: ChatMessage) => ChatMessage) => {
+      setMessages((prev) => {
+        const next = [...prev];
+        for (let index = next.length - 1; index >= 0; index -= 1) {
+          if (next[index].role === "assistant" && next[index].startedAt === runStartedAt) {
+            next[index] = update(next[index]);
+            break;
+          }
+        }
+        return next;
+      });
+    };
 
     const handleEvent = (raw: unknown) => {
       const event = raw as import("../lib/types").AgentEvent;
       switch (event.type) {
+        case "status": {
+          updateRun((run) => ({
+            ...run,
+            stage: event.stage,
+            activity: [
+              ...(run.activity ?? []),
+              {
+                id: `stage-${run.activity?.length ?? 0}-${runStartedAt}`,
+                label: event.stage.replaceAll("_", " "),
+                status: "completed",
+                startedAt: Date.now(),
+                finishedAt: Date.now(),
+              },
+            ],
+          }));
+          break;
+        }
         case "tool_call":
-          setMessages((prev) => [
-            ...prev,
-            { role: "tool", text: `→ ${event.name}`, toolName: event.name },
-          ]);
+          updateRun((run) => ({
+            ...run,
+            stage: `Running ${event.name}`,
+            activity: [
+              ...(run.activity ?? []),
+              {
+                id: `tool-${run.activity?.length ?? 0}-${runStartedAt}`,
+                label: event.name,
+                status: "running",
+                startedAt: Date.now(),
+              },
+            ],
+          }));
           break;
         case "tool_result":
-          setMessages((prev) => [
-            ...prev,
-            { role: "tool", text: `← ${event.name}: ${event.result.slice(0, 300)}`, toolName: event.name },
-          ]);
+          updateRun((run) => {
+            const activity = [...(run.activity ?? [])];
+            const index = activity.findLastIndex(
+              (item) => item.label === event.name && item.status === "running",
+            );
+            if (index >= 0) {
+              activity[index] = {
+                ...activity[index],
+                status: "completed",
+                finishedAt: Date.now(),
+                detail: event.result.slice(0, 240),
+              };
+            } else {
+              activity.push({
+                id: `tool-result-${activity.length}-${runStartedAt}`,
+                label: event.name,
+                status: "completed",
+                startedAt: Date.now(),
+                finishedAt: Date.now(),
+                detail: event.result.slice(0, 240),
+              });
+            }
+            return { ...run, activity };
+          });
           break;
         case "map_action": {
           if (event.action === "focus" && event.bounds && props.map) {
             props.map.fitBounds(event.bounds as [number, number, number, number]);
           }
-          if (event.action === "add_roi") {
-            void refresh();
-          }
-          if (event.action === "job_started") {
+          if (event.action === "add_roi" || event.action === "job_started") {
             void refresh();
           }
           break;
         }
         case "message":
-          setMessages((prev) => [...prev, { role: "assistant", text: event.text }]);
+          updateRun((run) => ({ ...run, text: event.text, stage: "Completed", finishedAt: Date.now() }));
           break;
         case "error":
-          setMessages((prev) => [...prev, { role: "error", text: event.code }]);
+          updateRun((run) => ({
+            ...run,
+            stage: "Failed",
+            finishedAt: Date.now(),
+            activity: [
+              ...(run.activity ?? []),
+              {
+                id: `error-${run.activity?.length ?? 0}-${runStartedAt}`,
+                label: `Failed: ${event.code}`,
+                status: "completed",
+                startedAt: Date.now(),
+                finishedAt: Date.now(),
+              },
+            ],
+          }));
           break;
         case "done":
           dispatch({ type: "active-conversation", id: event.conversation_id });
+          updateRun((run) => ({
+            ...run,
+            stage: run.stage === "Failed" ? run.stage : "Completed",
+            finishedAt: run.finishedAt ?? Date.now(),
+          }));
           break;
       }
     };
@@ -84,6 +176,7 @@ export function ChatRail(props: { map: MapHandle | null }) {
       }
     } catch (error) {
       const code = (error as { code?: string }).code ?? "network_error";
+      updateRun((run) => ({ ...run, stage: "Connection failed", finishedAt: Date.now() }));
       setMessages((prev) => [...prev, { role: "error", text: code }]);
     } finally {
       dispatch({ type: "chat-busy", busy: false });
@@ -146,13 +239,38 @@ export function ChatRail(props: { map: MapHandle | null }) {
               </div>
             )}
             {message.role === "assistant" && (
-              <div className="w-fit max-w-[95%] rounded-lg bg-neutral-800 px-3 py-1.5 whitespace-pre-wrap">
-                {message.text}
-              </div>
-            )}
-            {message.role === "tool" && (
-              <div className="rounded border border-neutral-800 bg-neutral-900 px-2 py-1 font-mono text-[11px] text-neutral-400">
-                {message.text}
+              <div className="max-w-[95%] space-y-1.5">
+                {(message.text || message.stage) && (
+                  <div className="w-fit rounded-lg bg-neutral-800 px-3 py-1.5 whitespace-pre-wrap">
+                    {message.text || <span className="text-xs text-neutral-400">{message.stage}…</span>}
+                  </div>
+                )}
+                {message.activity && message.activity.length > 0 && (
+                  <details className="rounded border border-neutral-800 bg-neutral-950/70 px-2 py-1.5">
+                    <summary className="cursor-pointer text-[11px] text-neutral-400">
+                      Activity timeline · {message.activity.length} events
+                      {message.stage && <span className="ms-2 text-emerald-400">{message.stage}</span>}
+                    </summary>
+                    <ol className="mt-2 space-y-2 border-s border-neutral-700 ps-3">
+                      {message.activity.map((item) => (
+                        <li key={item.id} className="relative text-[11px]">
+                          <span className={`absolute -start-[17px] top-1 h-1.5 w-1.5 rounded-full ${item.status === "running" ? "bg-amber-400" : "bg-emerald-500"}`} />
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-neutral-300">{item.label}</span>
+                            <span className="shrink-0 text-neutral-500">
+                              {item.status === "running"
+                                ? "In progress"
+                                : item.finishedAt != null
+                                  ? `${Math.max(0, (item.finishedAt - item.startedAt) / 1000).toFixed(1)}s`
+                                  : "Recorded"}
+                            </span>
+                          </div>
+                          {item.detail && <p className="mt-1 whitespace-pre-wrap break-words text-neutral-500">{item.detail}</p>}
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                )}
               </div>
             )}
             {message.role === "error" && (
