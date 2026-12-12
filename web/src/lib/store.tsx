@@ -121,7 +121,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       try {
         const health = await api.health();
         dispatch({ type: "health", health });
-        if (health.workspace.configured) {
+        if (health.project?.configured ?? health.workspace.configured) {
           const [rois, scenes] = await Promise.all([api.listRois(), api.listScenes()]);
           dispatch({ type: "rois", rois });
           dispatch({ type: "scenes", scenes });
