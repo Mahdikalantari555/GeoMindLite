@@ -177,8 +177,8 @@ class JobRegistry:
 
     async def _run(self, job: Job, fn: Callable[[JobHandle], Awaitable[Any]]) -> None:
         handle = JobHandle(job.job_id, lambda **fields: self._schedule_update(job, **fields))
-        await self._update(job, status="running")
         try:
+            await self._update(job, status="running")
             result = await fn(handle)
         except asyncio.CancelledError:
             await self._flush_updates(job)

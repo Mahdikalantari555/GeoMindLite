@@ -52,6 +52,7 @@ export interface SceneRecord {
 export interface Job {
   job_id: string;
   kind: string;
+  parent_run_id?: string | null;
   status: "pending" | "running" | "succeeded" | "failed" | "cancelled";
   progress: number;
   stage: string | null;
