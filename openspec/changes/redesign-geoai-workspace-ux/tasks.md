@@ -24,7 +24,7 @@
 - [x] 2.3 Keep Python Agent orchestration, tool registry and GIS execution authoritative.
 - [x] 2.4 Migrate ChatRail to SDK messages/status/stop handling and typed activity data.
 - [x] 2.5 Cover text/data/tool/approval events, client disconnect, replay and cancellation. **PASS:** backend and browser suites.
-- [ ] 2.6 Add provider-token incremental text streaming and provider-specific error/reconnect UX coverage. Final text currently arrives as one completed text chunk.
+- [x] 2.6 Stream public provider text deltas through the Vercel AI SDK adapter; assemble streamed tool-call fragments, ignore private reasoning fields, fall back for providers without SSE support, and redact provider errors. Backend stream/fallback/error tests and UI adapter tests pass.
 
 ## 3. Activity Timeline and restoration
 - [x] 3.1 Define typed run, job, Memory, approval and frontend activity models.
@@ -49,6 +49,6 @@
 ## 6. Verification and delivery
 - [x] 6.1 Run Python tests and Ruff in CI. **PASS:** 125 tests; lint passed.
 - [x] 6.2 Run TypeScript, Vitest and production build in CI. **PASS:** 11 Vitest tests; typecheck/build passed.
-- [x] 6.3 Add deterministic Playwright coverage for responsive layout, acquisition AOI, Skills validation/approval, Memory/operation approvals and Agent timeline/progress. **PASS:** 6 browser tests.
-- [ ] 6.4 Add Playwright refresh/replay and Stop/cancellation scenarios; backend integration tests cover those paths today.
+- [x] 6.3 Add deterministic Playwright coverage for responsive layout, acquisition AOI, Skills validation/approval, Memory/operation approvals and Agent timeline/progress. **PASS:** 10 browser tests.
+- [x] 6.4 Add Playwright refresh/replay and Stop/cancellation scenarios; backend integration tests and browser tests cover durable replay and backend cancellation.
 - [ ] 6.5 Complete final PR diff/security/compatibility review and keep the PR draft until remaining scope is resolved.

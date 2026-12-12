@@ -853,7 +853,7 @@ async def test_rejected_operation_approval_never_executes_tool(app, client, tmp_
     ) == 0
 
 
-def test_tool_event_results_are_bounded_and_redact_workspace_paths():
+async def test_tool_event_results_are_bounded_and_redact_workspace_paths():
     from geomindlite.server.routers.agent import _sanitize_tool_value
 
     sanitized = _sanitize_tool_value({
