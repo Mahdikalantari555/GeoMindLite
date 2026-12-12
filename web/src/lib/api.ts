@@ -179,7 +179,30 @@ export async function streamChat(
     }
     throw new ApiError(code, `Chat failed (HTTP ${response.status})`, response.status);
   }
-  return await readSseStream(response.body, onEvent);
+  return await readSseStream(response.body, (payload) => {
+    try { onEvent(JSON.parse(payload)); } catch { /* ignore malformed event frames */ }
+  });
+}
+
+/** Reconnect to a durable Agent run and replay events after the supplied sequence. */
+export async function streamAgentRunEvents(
+  runId: string,
+  after: number,
+  onEvent: (event: unknown) => void,
+): Promise<string | null> {
+  const headers: Record<string, string> = {};
+  const bearer = token();
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
+  const response = await fetch(
+    apiUrl(`/api/v1/agent/runs/${encodeURIComponent(runId)}/events?after=${after}`),
+    { headers },
+  );
+  if (!response.ok || !response.body) {
+    throw new ApiError("run_replay_failed", `Run replay failed (HTTP ${response.status})`, response.status);
+  }
+  return readSseStream(response.body, (payload) => {
+    try { onEvent(JSON.parse(payload)); } catch { /* ignore malformed event frames */ }
+  });
 }
 
 /** Parse an SSE byte stream into `data:` frames. Exported for tests. */

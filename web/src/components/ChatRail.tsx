@@ -39,6 +39,68 @@ export function ChatRail(props: { map: MapHandle | null }) {
     }).catch(() => undefined);
   }, [dispatch]);
 
+  useEffect(() => {
+    let disposed = false;
+    async function restoreActiveRun() {
+      try {
+        const { runs } = await api.listAgentRuns();
+        const run = runs.find((item) => item.status === "pending" || item.status === "running");
+        if (!run || disposed) return;
+        const detail = await api.conversation(run.conversation_id);
+        if (disposed) return;
+        dispatch({ type: "active-conversation", id: run.conversation_id });
+        setMessages(detail.turns.filter((turn) => turn.role !== "tool").map((turn) => ({
+          role: turn.role === "user" ? ("user" as const) : ("assistant" as const),
+          text: turn.content,
+        })));
+        const startedAt = Date.now();
+        setMessages((previous) => [...previous, {
+          role: "assistant", text: "", stage: "Reconnecting", activity: [],
+          startedAt, runId: run.run_id,
+        }]);
+        setActiveRunId(run.run_id);
+        dispatch({ type: "chat-busy", busy: true });
+        const update = (change: (message: ChatMessage) => ChatMessage) => {
+          setMessages((previous) => {
+            const next = [...previous];
+            const index = next.findIndex((message) => message.role === "assistant" && message.startedAt === startedAt);
+            if (index >= 0) next[index] = change(next[index]);
+            return next;
+          });
+        };
+        await streamAgentRunEvents(run.run_id, 0, (raw) => {
+          const event = raw as import("../lib/types").AgentEvent;
+          if (event.type === "status") update((message) => ({ ...message, stage: event.stage, activity: [...(message.activity ?? []), { id: `restore-stage-${message.activity?.length ?? 0}`, label: event.stage.replaceAll("_", " "), status: "completed", startedAt: Date.now(), finishedAt: Date.now() }] }));
+          if (event.type === "tool_call") update((message) => ({ ...message, stage: `Running ${event.name}`, activity: [...(message.activity ?? []), { id: `restore-tool-${message.activity?.length ?? 0}`, label: event.name, status: "running", startedAt: Date.now() }] }));
+          if (event.type === "tool_result") update((message) => {
+            const activity = [...(message.activity ?? [])];
+            let index = -1;
+            for (let cursor = activity.length - 1; cursor >= 0; cursor -= 1) {
+              if (activity[cursor].label === event.name && activity[cursor].status === "running") {
+                index = cursor;
+                break;
+              }
+            }
+            if (index >= 0) activity[index] = { ...activity[index], status: "completed", finishedAt: Date.now(), detail: event.result.slice(0, 240) };
+            return { ...message, activity };
+          });
+          if (event.type === "message") update((message) => ({ ...message, text: event.text }));
+          if (event.type === "error") update((message) => ({ ...message, stage: `Failed: ${event.code}`, finishedAt: Date.now() }));
+          if (event.type === "done") update((message) => ({ ...message, stage: message.stage?.startsWith("Failed") ? message.stage : "Completed", finishedAt: Date.now() }));
+        });
+      } catch {
+        if (!disposed) setMessages((previous) => previous.map((message) => message.runId ? { ...message, stage: "Reconnect unavailable" } : message));
+      } finally {
+        if (!disposed) {
+          dispatch({ type: "chat-busy", busy: false });
+          setActiveRunId(null);
+        }
+      }
+    }
+    void restoreActiveRun();
+    return () => { disposed = true; };
+  }, [dispatch]);
+
   async function send() {
     const message = inputRef.current.trim();
     if (!message || busy) return;
