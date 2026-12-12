@@ -56,6 +56,9 @@ export interface Job {
   progress: number;
   stage: string | null;
   error_code: string | null;
+  correlation_id?: string;
+  created_at?: number;
+  updated_at?: number;
   result?: Record<string, unknown>;
 }
 

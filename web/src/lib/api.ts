@@ -123,6 +123,7 @@ export const api = {
     }),
 
   getJob: (jobId: string) => request<Job>(`/api/v1/jobs/${jobId}`),
+  listJobs: (limit=50) => request<{jobs:Job[]}>(`/api/v1/jobs?limit=${limit}`).then(r=>r.jobs),
   cancelAgentRun: (runId: string) => request<{run_id:string;status:string;error_code:string|null}>(`/api/v1/agent/runs/${encodeURIComponent(runId)}/cancel`,{method:"POST"}),
   listAgentRuns: (limit=50) => request<{runs:AgentRun[]}>(`/api/v1/agent/runs?limit=${limit}`),
   listLayers: () => request<{ layers: Layer[] }>("/api/v1/layers").then(r => r.layers),
@@ -185,6 +186,23 @@ export async function streamChat(
     throw new ApiError(code, `Chat failed (HTTP ${response.status})`, response.status);
   }
   return await readSseStream(response.body, (payload) => {
+    try { onEvent(JSON.parse(payload)); } catch { /* ignore malformed event frames */ }
+  });
+}
+
+/** Subscribe to live gateway events (jobs and Agent runs). */
+export async function streamEvents(
+  onEvent: (event: unknown) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const headers: Record<string, string> = {};
+  const bearer = token();
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
+  const response = await fetch(apiUrl("/api/v1/events"), { headers, signal });
+  if (!response.ok || !response.body) {
+    throw new ApiError("events_unavailable", `Event stream failed (HTTP ${response.status})`, response.status);
+  }
+  await readSseStream(response.body, (payload) => {
     try { onEvent(JSON.parse(payload)); } catch { /* ignore malformed event frames */ }
   });
 }

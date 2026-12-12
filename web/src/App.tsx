@@ -8,10 +8,11 @@ import { SettingsView } from "./views/SettingsView";
 import { AnalysisView } from "./views/AnalysisView";
 import { SkillsView } from "./views/SkillsView";
 import { LayersView } from "./views/LayersView";
+import { JobsView } from "./views/JobsView";
 import { StoreProvider, useStore } from "./lib/store";
 import { cx } from "./components/ui";
 
-type Tab = "acquire" | "layers" | "knowledge" | "analysis" | "skills" | "settings";
+type Tab = "acquire" | "layers" | "knowledge" | "analysis" | "skills" | "jobs" | "settings";
 type Surface = "workspace" | "map" | "agent";
 type DragState = { side: "workspace" | "agent"; startX: number; startWidth: number };
 
@@ -67,6 +68,7 @@ function Shell() {
             ["knowledge", "Knowledge"],
             ["analysis", "Analysis"],
             ["skills", "Skills"],
+            ["jobs", "Jobs"],
             ["settings", "Settings"],
           ] as [Tab, string][]
         ).map(([key, label]) => (
@@ -91,6 +93,7 @@ function Shell() {
         {tab === "knowledge" && <KnowledgeView />}
         {tab === "analysis" && <AnalysisView />}
         {tab === "skills" && <SkillsView />}
+        {tab === "jobs" && <JobsView />}
         {tab === "settings" && <SettingsView />}
       </div>
     </section>
