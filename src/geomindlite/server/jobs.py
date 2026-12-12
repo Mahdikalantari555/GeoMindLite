@@ -272,6 +272,8 @@ class JobRegistry:
             return job.public(include_result=True)
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+        if not job.is_terminal:
+            await self._update(job, status="cancelled", stage="cancelled")
         return self.get(job_id)
 
     async def shutdown(self, timeout: float = 5.0) -> None:

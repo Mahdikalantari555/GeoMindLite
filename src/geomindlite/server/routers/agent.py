@@ -264,6 +264,42 @@ async def cancel_run(run_id: str, request: Request) -> dict[str, Any]:
     run = await state.jobs.cancel(run_id)
     if run is None:
         raise GeoLiteError("run_not_found", "Agent run was not found.", http_status=404)
+
+    def finalize_unstarted(conn):
+        row = conn.execute(
+            "SELECT conversation_id,status,last_sequence FROM agent_run WHERE run_id=?",
+            (run_id,),
+        ).fetchone()
+        if row is None or row["status"] != "pending":
+            return []
+        sequence = int(row["last_sequence"])
+        payloads = []
+        for event in (
+            {"type": "error", "code": "run_cancelled"},
+            {"type": "done", "conversation_id": row["conversation_id"]},
+        ):
+            sequence += 1
+            payload = {**event, "run_id": run_id, "sequence": sequence}
+            conn.execute(
+                "INSERT INTO agent_run_event (run_id,sequence,event_type,payload,created_at) "
+                "VALUES (?,?,?,?,?)",
+                (run_id, sequence, event["type"],
+                 json.dumps(event, ensure_ascii=False), time.time()),
+            )
+            payloads.append(payload)
+        conn.execute(
+            "UPDATE agent_run SET status='cancelled',error_code='run_cancelled',"
+            "last_sequence=?,updated_at=? WHERE run_id=?",
+            (sequence, time.time(), run_id),
+        )
+        return payloads
+
+    payloads = await state.write(finalize_unstarted)
+    for payload in payloads:
+        state.bus.publish({
+            "type": "agent_run", "run_id": run_id,
+            "sequence": payload["sequence"], "payload": payload,
+        })
     return {"run_id": run_id, "status": run["status"], "error_code": run["error_code"]}
 
 
