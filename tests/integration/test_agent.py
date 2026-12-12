@@ -90,7 +90,7 @@ def _seed_plugin(workspace: Path, *, pin_hash: bool = True) -> Path:
 
 async def test_agent_turn_with_memory_search(app, client, tmp_path):
     workspace = _ingest_doc(tmp_path)
-    app.state.core.workspace = workspace
+    await app.state.core.install_workspace(workspace)
 
     script = [
         [
@@ -137,7 +137,7 @@ async def test_agent_roi_and_map_action(app, client, tmp_path):
     from geomindlite.agent.tools import AgentContext, tool_roi_create
 
     workspace = create_workspace(tmp_path / "ws")
-    app.state.core.workspace = workspace
+    await app.state.core.install_workspace(workspace)
     geometry = {
         "type": "Polygon",
         "coordinates": [[[48.0, 30.0], [48.1, 30.0], [48.1, 30.1], [48.0, 30.1], [48.0, 30.0]]],
