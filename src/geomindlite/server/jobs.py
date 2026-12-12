@@ -89,30 +89,49 @@ class JobRegistry:
         self._loop: asyncio.AbstractEventLoop | None = None
 
     async def configure(self, db: Database) -> None:
-        """Restore bounded history and mark orphaned work as interrupted."""
+        """Restore bounded history and reconcile non-resumable work after restart."""
         self._db = db
         self._loop = asyncio.get_running_loop()
+        now = time.time()
+
+        def reconcile(conn) -> None:
+            conn.execute(
+                "UPDATE background_job SET status='failed',stage='interrupted',"
+                "error_code='job_interrupted',updated_at=? "
+                "WHERE status IN ('pending','running')",
+                (now,),
+            )
+            conn.execute(
+                "UPDATE agent_run SET status='interrupted',error_code='run_interrupted',"
+                "updated_at=? WHERE status IN ('pending','running')",
+                (now,),
+            )
+            conn.execute(
+                "DELETE FROM background_job WHERE status IN ('succeeded','failed','cancelled') "
+                "AND job_id NOT IN (SELECT job_id FROM background_job "
+                "WHERE status IN ('succeeded','failed','cancelled') "
+                "ORDER BY updated_at DESC LIMIT ?)",
+                (self._bound,),
+            )
+            conn.execute(
+                "DELETE FROM agent_run WHERE status IN "
+                "('completed','failed','cancelled','interrupted') "
+                "AND run_id NOT IN (SELECT run_id FROM agent_run "
+                "WHERE status IN ('completed','failed','cancelled','interrupted') "
+                "ORDER BY updated_at DESC LIMIT ?)",
+                (self._bound,),
+            )
+
+        await to_thread.run_sync(lambda: db.write(reconcile))
         rows = await to_thread.run_sync(lambda: db.read(lambda conn: [
             dict(row) for row in conn.execute(
                 "SELECT * FROM background_job ORDER BY created_at DESC LIMIT ?",
                 (self._bound,),
             ).fetchall()
         ]))
-        now = time.time()
-        orphaned = [r["job_id"] for r in rows if r["status"] in ("pending", "running")]
-        if orphaned:
-            await to_thread.run_sync(lambda: db.write(lambda conn: conn.executemany(
-                "UPDATE background_job SET status='failed', stage='interrupted', "
-                "error_code='job_interrupted', updated_at=? WHERE job_id=?",
-                [(now, job_id) for job_id in orphaned],
-            )))
-        await to_thread.run_sync(lambda: db.write(lambda conn: conn.execute(
-            "UPDATE agent_run SET status='interrupted',error_code='run_interrupted',updated_at=? "
-            "WHERE status IN ('pending','running')", (now,)
-        )))
         restored: OrderedDict[str, Job] = OrderedDict()
         for row in reversed(rows):
-            interrupted = row["job_id"] in orphaned
+            interrupted = row["error_code"] == "job_interrupted"
             try:
                 result = json.loads(row["result"]) if row["result"] is not None else None
             except json.JSONDecodeError:
