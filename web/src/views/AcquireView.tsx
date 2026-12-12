@@ -12,12 +12,16 @@ export function AcquireView(props: { map: MapHandle | null }) {
   const [sensor, setSensor] = useState("landsat");
   const [dateFrom, setDateFrom] = useState("2024-05-01");
   const [dateTo, setDateTo] = useState("2024-09-30");
+  const [maxCloudCover, setMaxCloudCover] = useState(100);
   const [scenes, setScenes] = useState<SceneInfo[]>([]);
   const [searching, setSearching] = useState(false);
   const [downloads, setDownloads] = useState<Record<string, Job>>({});
 
   const drawing = state.drawPoints !== null;
   const selectedRoiId = state.rois[0]?.id ?? "";
+  const filteredScenes = scenes.filter(
+    (scene) => scene.cloud_cover === null || scene.cloud_cover <= maxCloudCover,
+  );
 
   async function saveRoi() {
     const points = state.drawPoints ?? [];
@@ -43,6 +47,10 @@ export function AcquireView(props: { map: MapHandle | null }) {
   async function runSearch() {
     if (!selectedRoiId) {
       setError("Select an ROI first.");
+      return;
+    }
+    if (!dateFrom || !dateTo || dateFrom > dateTo) {
+      setError("Choose a valid date range (start date must not be after end date).");
       return;
     }
     setSearching(true);
@@ -153,14 +161,31 @@ export function AcquireView(props: { map: MapHandle | null }) {
               <option key={s} value={s}>{s}</option>
             ))}
           </select>
-          <Input value={dateFrom} onChange={setDateFrom} className="w-36" />
-          <Input value={dateTo} onChange={setDateTo} className="w-36" />
+          <label className="text-[10px] text-neutral-400">From
+            <Input type="date" value={dateFrom} onChange={setDateFrom} className="w-36" />
+          </label>
+          <label className="text-[10px] text-neutral-400">To
+            <Input type="date" value={dateTo} onChange={setDateTo} className="w-36" />
+          </label>
           <Button onClick={() => void runSearch()} disabled={searching}>
             {searching ? <Spinner /> : "Search"}
           </Button>
         </div>
+        {scenes.length > 0 && (
+          <div className="mt-3 rounded border border-neutral-800 p-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium">Acquisition preview</span>
+              <span className="text-neutral-400">{filteredScenes.length} / {scenes.length} scenes</span>
+            </div>
+            <label className="mt-2 block text-[10px] text-neutral-400">
+              Maximum cloud cover · {maxCloudCover}%
+              <input aria-label="Maximum cloud cover" type="range" min="0" max="100" step="5" value={maxCloudCover} onChange={(event) => setMaxCloudCover(Number(event.target.value))} className="mt-1 w-full" />
+            </label>
+            <p className="mt-1 text-[10px] text-neutral-500">Cloud filtering is applied to this preview; the catalog search uses the selected AOI, sensor and date range.</p>
+          </div>
+        )}
         <div className="mt-3 space-y-1">
-          {scenes.map((scene) => {
+          {filteredScenes.map((scene) => {
             const job = downloads[scene.scene_id];
             const registered = state.scenes.find((s) => s.scene_id === scene.scene_id);
             return (
