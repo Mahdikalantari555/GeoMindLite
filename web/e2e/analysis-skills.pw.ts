@@ -5,7 +5,14 @@ const png = Buffer.from(
   "base64",
 );
 
-async function mockGateway(page: import("@playwright/test").Page) {
+async function mockGateway(
+  page: import("@playwright/test").Page,
+  options: { activeRun?: boolean; waitForCancel?: boolean } = {},
+) {
+  let releaseCancellation: () => void = () => undefined;
+  const cancellationRequested = new Promise<void>((resolve) => {
+    releaseCancellation = resolve;
+  });
   let saved = false;
   let validated = false;
   const memories: Record<string, unknown>[] = [];
@@ -39,6 +46,39 @@ async function mockGateway(page: import("@playwright/test").Page) {
       ]}});
     }
     if (path === "/api/v1/agent/conversations") return route.fulfill({ json: { conversations: [] }});
+    if (path === "/api/v1/agent/runs" && method === "GET") return route.fulfill({ json: {
+      runs: options.activeRun ? [{
+        run_id: "run-restore", conversation_id: "conversation-restore",
+        status: "running", error_code: null, last_sequence: 4,
+        created_at: 1, updated_at: 2,
+      }] : [],
+    }});
+    if (path === "/api/v1/agent/conversations/conversation-restore") return route.fulfill({ json: {
+      id: "conversation-restore", title: "Restore test", created_at: "2026-12-12",
+      turns: [{ role: "user", content: "Run the saved analysis.", created_at: "2026-12-12" }],
+    }});
+    if (path === "/api/v1/agent/runs/run-restore/events") {
+      if (options.waitForCancel) await cancellationRequested;
+      const events = options.waitForCancel ? [
+        { type: "status", stage: "cancelled", run_id: "run-restore", sequence: 5, timestamp: 3 },
+        { type: "error", code: "run_cancelled", run_id: "run-restore", sequence: 6, timestamp: 3 },
+        { type: "done", conversation_id: "conversation-restore", run_id: "run-restore", sequence: 7, timestamp: 3 },
+      ] : [
+        { type: "status", stage: "executing", run_id: "run-restore", sequence: 1, timestamp: 1 },
+        { type: "tool_call", name: "layer_statistics", arguments: { parameter_names: ["layer_ids"] }, run_id: "run-restore", sequence: 2, timestamp: 1 },
+        { type: "tool_result", name: "layer_statistics", result: JSON.stringify({ job_id: "restored-job", status: "running" }), run_id: "run-restore", sequence: 3, timestamp: 2 },
+        { type: "message", text: "Restored run result.", run_id: "run-restore", sequence: 4, timestamp: 2 },
+        { type: "done", conversation_id: "conversation-restore", run_id: "run-restore", sequence: 5, timestamp: 2 },
+      ];
+      return route.fulfill({
+        headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+        body: events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+      });
+    }
+    if (path === "/api/v1/agent/runs/run-restore/cancel" && method === "POST") {
+      releaseCancellation();
+      return route.fulfill({ json: { run_id: "run-restore", status: "cancelled", error_code: "run_cancelled" }});
+    }
     if (path === "/api/v1/agent/tools") return route.fulfill({ json: { tools: [] }});
     if (path === "/api/v1/agent/memories" && method === "GET") return route.fulfill({ json: { memories }});
     if (path === "/api/v1/agent/memories/memory-1" && method === "PATCH") {
@@ -247,4 +287,23 @@ test("Acquisition search uses the explicitly selected AOI", async ({ page }) => 
   await expect(page.getByText("Sensor: landsat")).toBeVisible();
   await page.getByRole("button", { name: "Search" }).click();
   await expect(page.getByText("LC08_FIELD_B_20240601")).toBeVisible();
+});
+
+
+test("Agent restores persisted timeline events after a page refresh", async ({ page }) => {
+  await mockGateway(page, { activeRun: true });
+  await page.goto("/");
+  await expect(page.getByText("Restored run result.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Restored run result.")).toBeVisible();
+  await page.getByText(/Activity timeline/).click();
+  await expect(page.getByText("layer_statistics")).toBeVisible();
+});
+
+test("Stop cancels a restored active Agent run through the backend", async ({ page }) => {
+  await mockGateway(page, { activeRun: true, waitForCancel: true });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Stop" })).toBeEnabled();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText("Cancelled…", { exact: true })).toBeVisible();
 });
