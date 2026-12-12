@@ -198,9 +198,12 @@ async def _start_agent_run(
         try:
             await asyncio.shield(submission)
         except Exception:
-            log.exception("agent run submission failed after client disconnect")
+            logging.getLogger(__name__).exception(
+                "agent run submission failed after client disconnect"
+            )
             await state.write(lambda conn: conn.execute(
-                "UPDATE agent_run SET status='failed',error_code='run_submit_failed',updated_at=? "
+                "UPDATE agent_run SET status='failed',"
+                "error_code='run_submit_failed',updated_at=? "
                 "WHERE run_id=? AND status IN ('pending','running')",
                 (time.time(), run_id),
             ))
