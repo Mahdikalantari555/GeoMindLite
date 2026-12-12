@@ -289,7 +289,7 @@ export function ChatRail(props: { map: MapHandle | null }) {
       <div className="flex items-center gap-2 border-b border-neutral-800 px-3 py-2">
         <span className="text-sm font-medium">Agent</span>
         {busy && <Spinner />}
-        {busy && <Button variant="danger" className="ms-auto px-2 py-1 text-xs" disabled={!activeRunId} onClick={() => void stopRun()}>Stop</Button>
+        {busy && <Button variant="danger" className="ms-auto px-2 py-1 text-xs" disabled={!activeRunId} onClick={() => void stopRun()}>Stop</Button>}
         <div className="ms-auto flex gap-1 overflow-x-auto">
           {state.conversations.slice(0, 5).map((conv) => (
             <button

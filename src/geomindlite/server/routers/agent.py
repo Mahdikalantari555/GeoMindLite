@@ -120,9 +120,10 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                 failed = failed or event.get("type") == "error"
                 if event.get("type") == "done":
                     terminal_status = "failed" if failed else "completed"
-                    await state.write(lambda conn: conn.execute(
+                    error_code = "agent_failed" if failed else None
+                    await state.write(lambda conn, status=terminal_status, code=error_code: conn.execute(
                         "UPDATE agent_run SET status=?,error_code=?,updated_at=? WHERE run_id=?",
-                        (terminal_status, "agent_failed" if failed else None, time.time(), run_id),
+                        (status, code, time.time(), run_id),
                     ))
                 await persist_event(event)
         except asyncio.CancelledError:
