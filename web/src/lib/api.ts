@@ -134,6 +134,8 @@ export const api = {
   waitForJob: (jobId:string, onUpdate?:(job:Job)=>void) => waitForJob(jobId,onUpdate),
   cancelAgentRun: (runId: string) => request<{run_id:string;status:string;error_code:string|null}>(`/api/v1/agent/runs/${encodeURIComponent(runId)}/cancel`,{method:"POST"}),
   listAgentRuns: (limit=50) => request<{runs:AgentRun[]}>(`/api/v1/agent/runs?limit=${limit}`),
+  listRunApprovals: (runId:string) => request<{approvals:AgentApproval[]}>(`/api/v1/agent/runs/${encodeURIComponent(runId)}/approvals`).then(r=>r.approvals),
+  resolveApproval: (id:string, decision:"approve"|"reject") => request<AgentApproval>(`/api/v1/agent/approvals/${encodeURIComponent(id)}/${decision}`,{method:"POST"}),
   listMemories: (includeDisabled=true) => request<{memories:MemoryItem[]}>(`/api/v1/agent/memories?include_disabled=${includeDisabled}`).then(r=>r.memories),
   updateMemory: (id:string, patch:Partial<Pick<MemoryItem,"content"|"category"|"status">>) => request<MemoryItem>(`/api/v1/agent/memories/${encodeURIComponent(id)}`,{method:"PATCH",body:JSON.stringify(patch)}),
   deleteMemory: (id:string) => request<{deleted:string}>(`/api/v1/agent/memories/${encodeURIComponent(id)}`,{method:"DELETE"}),
@@ -372,6 +374,7 @@ export function setToken(value: string | null) {
 import type {
   AnswerReply,
   AgentRun,
+  AgentApproval,
   MemoryItem,
   MemoryProposal,
   Layer,

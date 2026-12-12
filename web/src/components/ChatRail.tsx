@@ -19,11 +19,20 @@ interface ActivityItem {
   stage?: string;
 }
 
+interface ApprovalRequest {
+  id: string;
+  toolName: string;
+  summary: string;
+  status: "pending" | "approved" | "rejected" | "expired";
+}
+
 interface ChatMessage {
+  id: string;
   role: "user" | "assistant";
   text: string;
   stage?: string;
   activity: ActivityItem[];
+  approvals: ApprovalRequest[];
   runId?: string;
 }
 
@@ -71,6 +80,7 @@ function toDisplayMessages(messages: UIMessage[]): ChatMessage[] {
       const text = parts.filter((part) => part.type === "text")
         .map((part) => part.text ?? "").join("");
       const activity: ActivityItem[] = [];
+      const approvals: ApprovalRequest[] = [];
       let stage: string | undefined;
       let runId: string | undefined;
 
@@ -160,6 +170,33 @@ function toDisplayMessages(messages: UIMessage[]): ChatMessage[] {
               ...patch,
             });
           }
+        } else if (part.type === "data-approval-required") {
+          const approvalId = String(data.approval_id ?? "");
+          if (!approvalId) continue;
+          const toolName = String(data.tool_name ?? "operation");
+          const summary = String(data.summary ?? "{}");
+          approvals.push({ id: approvalId, toolName, summary, status: "pending" });
+          stage = "awaiting approval";
+          activity.push({
+            id: `approval-${approvalId}`,
+            label: `Approval required · ${toolName}`,
+            status: "running",
+            startedAt: at,
+            detail: summary,
+          });
+        } else if (part.type === "data-approval-resolved") {
+          const approvalId = String(data.approval_id ?? "");
+          const status = String(data.status ?? "expired") as ApprovalRequest["status"];
+          const target = approvals.findIndex((approval) => approval.id === approvalId);
+          if (target >= 0) approvals[target] = { ...approvals[target], status };
+          const activityIndex = activity.findIndex((item) => item.id === `approval-${approvalId}`);
+          if (activityIndex >= 0) {
+            activity[activityIndex] = {
+              ...activity[activityIndex],
+              status: status === "approved" ? "completed" : status === "rejected" ? "failed" : "cancelled",
+              finishedAt: at,
+            };
+          }
         } else if (part.type === "data-memory-proposal") {
           stage = "Awaiting your approval";
           activity.push({
@@ -204,6 +241,7 @@ export function ChatRail(props: { map: MapHandle | null }) {
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [stopError, setStopError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [approvalError, setApprovalError] = useState<string | null>(null);
   const [clock, setClock] = useState(Date.now());
   const lookedUpJobs = useRef(new Set<string>());
   const conversationIdRef = useRef(state.activeConversationId);
@@ -251,6 +289,34 @@ export function ChatRail(props: { map: MapHandle | null }) {
 
   const busy = status === "submitted" || status === "streaming" || restoring;
   const messages = useMemo(() => toDisplayMessages(sdkMessages), [sdkMessages]);
+
+  async function resolveApproval(
+    messageId: string,
+    approval: ApprovalRequest,
+    decision: "approve" | "reject",
+  ) {
+    setApprovalError(null);
+    try {
+      const resolved = await api.resolveApproval(approval.id, decision);
+      setMessages((previous) => previous.map((message) => {
+        if (message.id !== messageId || message.role !== "assistant") return message;
+        return {
+          ...message,
+          parts: [...message.parts, {
+            type: "data-approval-resolved",
+            data: {
+              approval_id: approval.id,
+              tool_name: approval.toolName,
+              status: resolved.status,
+              timestamp: Date.now() / 1000,
+            },
+          } as UIMessage["parts"][number]],
+        };
+      }));
+    } catch (cause) {
+      setApprovalError(String(cause));
+    }
+  }
 
   useEffect(() => {
     if (!messages.some((message) => message.activity.some((item) => item.status === "running"))) return;
@@ -402,6 +468,8 @@ export function ChatRail(props: { map: MapHandle | null }) {
               : event.type === "tool_call" ? "tool-call"
               : event.type === "tool_result" ? "tool-result"
               : event.type === "memory_proposal" ? "memory-proposal"
+              : event.type === "approval_required" ? "approval-required"
+              : event.type === "approval_resolved" ? "approval-resolved"
               : event.type === "map_action" ? "map-action"
               : event.type === "error" ? "agent-error" : "agent-event";
             appendPart({ type: `data-${type}`, data });
@@ -495,6 +563,21 @@ export function ChatRail(props: { map: MapHandle | null }) {
                     {message.text || <span className="text-xs text-neutral-400">{message.stage}…</span>}
                   </div>
                 )}
+                {message.approvals.map((approval) => (
+                  <div key={approval.id} className="rounded border border-amber-800/60 bg-amber-950/20 p-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-neutral-200">Approve operation · {approval.toolName}</span>
+                      <Badge tone={approval.status === "approved" ? "ok" : approval.status === "pending" ? "warn" : "info"}>{approval.status}</Badge>
+                    </div>
+                    <pre className="mt-2 whitespace-pre-wrap break-words text-[10px] text-neutral-400">{approval.summary}</pre>
+                    {approval.status === "pending" && (
+                      <div className="mt-2 flex justify-end gap-2">
+                        <Button variant="ghost" className="px-2 py-1 text-[10px]" onClick={() => void resolveApproval(message.id, approval, "reject")}>Reject</Button>
+                        <Button className="px-2 py-1 text-[10px]" onClick={() => void resolveApproval(message.id, approval, "approve")}>Approve</Button>
+                      </div>
+                    )}
+                  </div>
+                ))}
                 {message.activity.length > 0 && (
                   <details className="rounded border border-neutral-800 bg-neutral-950/70 px-2 py-1.5">
                     <summary className="cursor-pointer text-[11px] text-neutral-400">
@@ -536,6 +619,7 @@ export function ChatRail(props: { map: MapHandle | null }) {
       </div>
 
       {stopError && <p role="alert" className="px-3 pb-2 text-xs text-red-400">{stopError}</p>}
+      {approvalError && <p role="alert" className="px-3 pb-2 text-xs text-red-400">{approvalError}</p>}
       <div className="flex gap-2 border-t border-neutral-800 p-3">
         <input
           value={input}

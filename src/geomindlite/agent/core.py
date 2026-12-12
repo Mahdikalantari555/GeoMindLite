@@ -14,6 +14,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from anyio import to_thread
@@ -57,6 +58,71 @@ _WALL_SECONDS = 120.0
 _HISTORY_TURNS = 20
 _UNTRUSTED_OPEN = "<untrusted_tool_output>"
 _UNTRUSTED_CLOSE = "</untrusted_tool_output>"
+
+
+def _approval_summary(tool_name: str, args: dict[str, Any]) -> str:
+    fields = {
+        "scene_download": ("roi_id", "scene_id", "sensor", "date_from", "date_to"),
+        "raster_calculate_index": (
+            "index", "red_layer_id", "nir_layer_id", "blue_layer_id", "soil_factor"
+        ),
+        "layer_set_style": ("layer_id",),
+        "memory_ingest": (),
+        "roi_create": ("name",),
+    }.get(tool_name, ())
+    summary: dict[str, Any] = {}
+    for key in fields:
+        value = args.get(key)
+        if isinstance(value, (str, int, float, bool)):
+            summary[key] = value if not isinstance(value, str) else value[:120]
+    if tool_name == "memory_ingest":
+        summary["file_name"] = Path(str(args.get("path", ""))).name[:120]
+    elif tool_name == "roi_create":
+        geometry = args.get("geometry")
+        if isinstance(geometry, dict):
+            summary["geometry_type"] = str(geometry.get("type", "unknown"))[:40]
+    elif tool_name == "layer_set_style":
+        style = args.get("style")
+        if isinstance(style, dict):
+            summary["style"] = {
+                key: value for key, value in style.items()
+                if key in {"renderer", "palette", "opacity", "min", "max"}
+                and isinstance(value, (str, int, float, bool))
+            }
+    return json.dumps(summary, ensure_ascii=False, sort_keys=True)
+
+
+async def _create_approval(
+    state, run_id: str, tool_name: str, args: dict[str, Any]
+) -> tuple[str, str]:
+    approval_id = uuid.uuid4().hex[:16]
+    summary = _approval_summary(tool_name, args)
+    now = time.time()
+    await state.write(lambda conn: conn.execute(
+        "INSERT INTO agent_approval "
+        "(id,run_id,tool_name,summary,status,created_at) "
+        "VALUES (?,?,?,?,'pending',?)",
+        (approval_id, run_id, tool_name, summary, now),
+    ))
+    return approval_id, summary
+
+
+async def _wait_for_approval(state, approval_id: str, run_id: str) -> str:
+    terminal = ("completed", "failed", "cancelled", "interrupted")
+    while True:
+        approval = await state.read(lambda conn: conn.execute(
+            "SELECT status FROM agent_approval WHERE id=?", (approval_id,)
+        ).fetchone())
+        if approval is None:
+            raise GeoLiteError("approval_not_found", "Approval request was removed.")
+        if approval["status"] != "pending":
+            return str(approval["status"])
+        run = await state.read(lambda conn: conn.execute(
+            "SELECT status FROM agent_run WHERE run_id=?", (run_id,)
+        ).fetchone())
+        if run is None or run["status"] in terminal:
+            return "expired"
+        await asyncio.sleep(0.2)
 
 
 class ToolRegistry:
@@ -253,13 +319,44 @@ async def _run_turn(
                     await emit(
                         {"type": "tool_call", "name": call.name, "arguments": args}
                     )
-                    try:
-                        result_payload = await spec.fn(ctx, args)
-                    except GeoLiteError as exc:
-                        result_payload = {"error": exc.code, "message": exc.message}
-                    except Exception as exc:  # noqa: BLE001 — redacted outward
-                        log.warning("tool %s failed: %r", call.name, exc)
-                        result_payload = {"error": "tool_failed"}
+                    approved = True
+                    if spec.requires_approval:
+                        if not run_id:
+                            result_payload = {"error": "approval_context_missing"}
+                            approved = False
+                        else:
+                            approval_id, summary = await _create_approval(
+                                state, run_id, call.name, args
+                            )
+                            await emit({"type": "status", "stage": "awaiting_approval"})
+                            await emit({
+                                "type": "approval_required",
+                                "approval_id": approval_id,
+                                "tool_name": call.name,
+                                "summary": summary,
+                            })
+                            decision = await _wait_for_approval(state, approval_id, run_id)
+                            await emit({
+                                "type": "approval_resolved",
+                                "approval_id": approval_id,
+                                "tool_name": call.name,
+                                "status": decision,
+                            })
+                            approved = decision == "approved"
+                            if not approved:
+                                result_payload = {
+                                    "error": "operation_not_approved",
+                                    "approval_status": decision,
+                                }
+                    if approved:
+                        await emit({"type": "status", "stage": "executing"})
+                        try:
+                            result_payload = await spec.fn(ctx, args)
+                        except GeoLiteError as exc:
+                            result_payload = {"error": exc.code, "message": exc.message}
+                        except Exception as exc:  # noqa: BLE001 — redacted outward
+                            log.warning("tool %s failed: %r", call.name, exc)
+                            result_payload = {"error": "tool_failed"}
             tool_calls_used += 1
             await emit(
                 {

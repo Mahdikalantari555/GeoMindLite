@@ -115,6 +115,12 @@ class JobRegistry:
                 (now,),
             )
             conn.execute(
+                "UPDATE agent_approval SET status='expired',resolved_at=? "
+                "WHERE status='pending' AND run_id IN "
+                "(SELECT run_id FROM agent_run WHERE status='interrupted')",
+                (now,),
+            )
+            conn.execute(
                 "DELETE FROM background_job WHERE status IN ('succeeded','failed','cancelled') "
                 "AND job_id NOT IN (SELECT job_id FROM background_job "
                 "WHERE status IN ('succeeded','failed','cancelled') "

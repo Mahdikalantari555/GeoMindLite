@@ -396,6 +396,24 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ON background_job(parent_run_id, status)",
         ),
     ),
+    Migration(
+        version=11,
+        statements=(
+            """
+            CREATE TABLE IF NOT EXISTS agent_approval (
+                id TEXT PRIMARY KEY,
+                run_id TEXT NOT NULL REFERENCES agent_run(run_id) ON DELETE CASCADE,
+                tool_name TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected','expired')),
+                created_at REAL NOT NULL,
+                resolved_at REAL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_agent_approval_run_status "
+            "ON agent_approval(run_id, status, created_at)",
+        ),
+    ),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version if MIGRATIONS else 0

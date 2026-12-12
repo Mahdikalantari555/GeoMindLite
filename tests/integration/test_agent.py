@@ -695,3 +695,165 @@ async def test_agent_emits_public_lifecycle_status_without_reasoning(app, tmp_pa
     ]
     assert stages == ["interpreting", "planning", "synthesizing", "completed"]
     assert all("reasoning" not in event for event in events)
+
+
+async def test_agent_mutating_tool_waits_for_explicit_approval(app, client, tmp_path):
+    from geomindlite.agent.core import run_chat
+
+    workspace = create_workspace(tmp_path / "operation-approval-workspace")
+    await app.state.core.install_workspace(workspace)
+    run_id = "approval-agent-run"
+    conversation_id = "approval-agent-conversation"
+    await app.state.core.write(lambda conn: (
+        conn.execute(
+            "INSERT INTO conversation (id,title) VALUES (?,?)",
+            (conversation_id, "Operation approval"),
+        ),
+        conn.execute(
+            "INSERT INTO agent_run "
+            "(run_id,conversation_id,status,created_at,updated_at) "
+            "VALUES (?,?,'running',1,1)",
+            (run_id, conversation_id),
+        ),
+    ))
+
+    geometry = {
+        "type": "Polygon",
+        "coordinates": [[[48, 30], [48.1, 30], [48.1, 30.1], [48, 30.1], [48, 30]]],
+    }
+    replies = iter([
+        FakeToolReply(
+            content="",
+            tool_calls=[FakeToolCall(
+                "roi-create-1",
+                "roi_create",
+                json.dumps({"name": "Approval Field", "geometry": geometry}),
+            )],
+        ),
+        FakeToolReply(content="The ROI was created after approval.", tool_calls=[]),
+    ])
+
+    async def scripted_llm(settings, messages, tools):
+        return next(replies)
+
+    async def consume():
+        return [
+            event async for event in run_chat(
+                app.state.core,
+                workspace,
+                conversation_id,
+                "Create an ROI named Approval Field.",
+                chat_fn=scripted_llm,
+                run_id=run_id,
+            )
+        ]
+
+    run_task = asyncio.create_task(consume())
+    approvals = []
+    for _ in range(100):
+        response = await client.get(f"/api/v1/agent/runs/{run_id}/approvals")
+        approvals = response.json()["approvals"]
+        if approvals:
+            break
+        await asyncio.sleep(0.02)
+
+    assert len(approvals) == 1
+    approval = approvals[0]
+    assert approval["status"] == "pending"
+    assert "Approval Field" in approval["summary"]
+    assert "coordinates" not in approval["summary"]
+    before = await app.state.core.read(
+        lambda conn: conn.execute(
+            "SELECT COUNT(*) FROM roi WHERE name='Approval Field'"
+        ).fetchone()[0]
+    )
+    assert before == 0
+
+    resolved = await client.post(
+        f"/api/v1/agent/approvals/{approval['id']}/approve"
+    )
+    assert resolved.status_code == 200
+    assert resolved.json()["status"] == "approved"
+    events = await asyncio.wait_for(run_task, timeout=5)
+    assert any(event.get("type") == "approval_required" for event in events)
+    assert any(
+        event.get("type") == "approval_resolved" and event.get("status") == "approved"
+        for event in events
+    )
+    after = await app.state.core.read(
+        lambda conn: conn.execute(
+            "SELECT COUNT(*) FROM roi WHERE name='Approval Field'"
+        ).fetchone()[0]
+    )
+    assert after == 1
+
+
+async def test_rejected_operation_approval_never_executes_tool(app, client, tmp_path):
+    from geomindlite.agent.core import run_chat
+
+    workspace = create_workspace(tmp_path / "rejected-operation-approval")
+    await app.state.core.install_workspace(workspace)
+    run_id = "rejected-approval-run"
+    conversation_id = "rejected-approval-conversation"
+    await app.state.core.write(lambda conn: (
+        conn.execute(
+            "INSERT INTO conversation (id,title) VALUES (?,?)",
+            (conversation_id, "Rejected operation"),
+        ),
+        conn.execute(
+            "INSERT INTO agent_run "
+            "(run_id,conversation_id,status,created_at,updated_at) "
+            "VALUES (?,?,'running',1,1)",
+            (run_id, conversation_id),
+        ),
+    ))
+    geometry = {
+        "type": "Polygon",
+        "coordinates": [[[49, 30], [49.1, 30], [49.1, 30.1], [49, 30.1], [49, 30]]],
+    }
+    replies = iter([
+        FakeToolReply(
+            content="",
+            tool_calls=[FakeToolCall(
+                "roi-create-2",
+                "roi_create",
+                json.dumps({"name": "Rejected Field", "geometry": geometry}),
+            )],
+        ),
+        FakeToolReply(content="The operation was not approved.", tool_calls=[]),
+    ])
+
+    async def scripted_llm(settings, messages, tools):
+        return next(replies)
+
+    async def consume():
+        return [
+            event async for event in run_chat(
+                app.state.core, workspace, conversation_id,
+                "Create an ROI named Rejected Field.",
+                chat_fn=scripted_llm, run_id=run_id,
+            )
+        ]
+
+    run_task = asyncio.create_task(consume())
+    approval = None
+    for _ in range(100):
+        response = await client.get(f"/api/v1/agent/runs/{run_id}/approvals")
+        rows = response.json()["approvals"]
+        if rows:
+            approval = rows[0]
+            break
+        await asyncio.sleep(0.02)
+    assert approval is not None
+    rejected = await client.post(
+        f"/api/v1/agent/approvals/{approval['id']}/reject"
+    )
+    assert rejected.status_code == 200
+    events = await asyncio.wait_for(run_task, timeout=5)
+    result = next(event for event in events if event.get("type") == "tool_result")
+    assert "operation_not_approved" in result["result"]
+    assert await app.state.core.read(
+        lambda conn: conn.execute(
+            "SELECT COUNT(*) FROM roi WHERE name='Rejected Field'"
+        ).fetchone()[0]
+    ) == 0

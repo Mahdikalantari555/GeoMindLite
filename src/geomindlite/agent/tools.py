@@ -50,6 +50,7 @@ class ToolSpec:
     parameters: dict  # JSON schema
     fn: Callable[[AgentContext, dict], Awaitable[Any]]
     kind: str = "builtin"
+    requires_approval: bool = False
 
 
 def _resolve_sandboxed(workspace: Any, raw_path: str) -> Path:
@@ -489,6 +490,7 @@ def builtin_tools() -> list[ToolSpec]:
                 "soil_factor": {"type": "number", "minimum": 0, "maximum": 1},
             }, "required": ["index", "red_layer_id", "nir_layer_id"]},
             tool_calculate_index,
+            requires_approval=True,
         ),
         ToolSpec(
             "layer_set_style",
@@ -497,6 +499,7 @@ def builtin_tools() -> list[ToolSpec]:
                 "layer_id": {"type": "string"}, "style": {"type": "object"}
             }, "required": ["layer_id", "style"]},
             tool_layer_style,
+            requires_approval=True,
         ),
         ToolSpec(
             "analysis_job_get",
@@ -558,6 +561,7 @@ def builtin_tools() -> list[ToolSpec]:
                 "required": ["path"],
             },
             fn=tool_memory_ingest,
+            requires_approval=True,
         ),
         ToolSpec(
             name="answer",
@@ -583,6 +587,7 @@ def builtin_tools() -> list[ToolSpec]:
                 "required": ["name", "geometry"],
             },
             fn=tool_roi_create,
+            requires_approval=True,
         ),
         ToolSpec(
             "scene_search",
@@ -615,6 +620,7 @@ def builtin_tools() -> list[ToolSpec]:
                 "required": ["roi_id", "scene_id", "sensor", "date_from", "date_to"],
             },
             tool_scene_download,
+            requires_approval=True,
         ),
         ToolSpec(
             "map_focus",

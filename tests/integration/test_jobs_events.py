@@ -310,3 +310,39 @@ async def test_cancelling_agent_run_cancels_linked_child_jobs(app, client, tmp_p
     child = core.jobs.get(child_id)
     assert child is not None
     assert child["status"] == "cancelled"
+
+
+async def test_restart_expires_pending_operation_approvals(app, tmp_path):
+    from geomindlite.server.events import EventBus
+    from geomindlite.server.jobs import JobRegistry
+    from geomindlite.workspace import create_workspace
+
+    workspace = create_workspace(tmp_path / "approval-restart")
+    await app.state.core.install_workspace(workspace)
+    await app.state.core.write(lambda conn: (
+        conn.execute(
+            "INSERT INTO conversation (id,title) VALUES (?,?)",
+            ("approval-restart-conversation", "Approval restart"),
+        ),
+        conn.execute(
+            "INSERT INTO agent_run "
+            "(run_id,conversation_id,status,created_at,updated_at) "
+            "VALUES ('approval-restart-run','approval-restart-conversation','running',1,1)"
+        ),
+        conn.execute(
+            "INSERT INTO agent_approval "
+            "(id,run_id,tool_name,summary,status,created_at) "
+            "VALUES ('approval-restart-id','approval-restart-run','roi_create','{}','pending',1)"
+        ),
+    ))
+    registry = JobRegistry(EventBus())
+    await registry.configure(workspace.db)
+    rows = await app.state.core.read(lambda conn: (
+        conn.execute(
+            "SELECT status FROM agent_run WHERE run_id='approval-restart-run'"
+        ).fetchone()["status"],
+        conn.execute(
+            "SELECT status FROM agent_approval WHERE id='approval-restart-id'"
+        ).fetchone()["status"],
+    ))
+    assert rows == ("interrupted", "expired")

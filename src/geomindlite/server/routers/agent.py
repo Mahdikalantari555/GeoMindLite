@@ -293,6 +293,10 @@ async def ui_chat(body: UIChatBody, request: Request) -> StreamingResponse:
                     yield frame({"type": "data-tool-result", "data": event})
                 elif kind == "memory_proposal":
                     yield frame({"type": "data-memory-proposal", "data": event})
+                elif kind == "approval_required":
+                    yield frame({"type": "data-approval-required", "data": event})
+                elif kind == "approval_resolved":
+                    yield frame({"type": "data-approval-resolved", "data": event})
                 elif kind == "map_action":
                     yield frame({"type": "data-map-action", "data": event})
                 elif kind == "message":
@@ -548,6 +552,69 @@ async def get_run(run_id: str, request: Request) -> dict[str, Any]:
     if row is None:
         raise GeoLiteError("run_not_found", "Agent run was not found.", http_status=404)
     return dict(row)
+
+
+@router.get("/runs/{run_id}/approvals")
+async def list_run_approvals(run_id: str, request: Request):
+    state = _require_state(request)
+    run = await state.read(lambda conn: conn.execute(
+        "SELECT 1 FROM agent_run WHERE run_id=?", (run_id,)
+    ).fetchone())
+    if run is None:
+        raise GeoLiteError("run_not_found", "Agent run was not found.", http_status=404)
+    rows = await state.read(lambda conn: [
+        dict(row) for row in conn.execute(
+            "SELECT id,run_id,tool_name,summary,status,created_at,resolved_at "
+            "FROM agent_approval WHERE run_id=? ORDER BY created_at",
+            (run_id,),
+        ).fetchall()
+    ])
+    return {"approvals": rows}
+
+
+async def _resolve_approval(approval_id: str, decision: str, request: Request):
+    state = _require_state(request)
+    now = time.time()
+
+    def resolve(conn):
+        row = conn.execute(
+            "SELECT * FROM agent_approval WHERE id=?", (approval_id,)
+        ).fetchone()
+        if row is None:
+            raise GeoLiteError("approval_not_found", "Approval was not found.", http_status=404)
+        if row["status"] != "pending":
+            raise GeoLiteError(
+                "approval_resolved", "Approval is no longer pending.", http_status=409
+            )
+        run = conn.execute(
+            "SELECT status FROM agent_run WHERE run_id=?", (row["run_id"],)
+        ).fetchone()
+        if run is None or run["status"] not in ("pending", "running"):
+            raise GeoLiteError(
+                "run_not_active", "The Agent run is no longer active.", http_status=409
+            )
+        conn.execute(
+            "UPDATE agent_approval SET status=?,resolved_at=? "
+            "WHERE id=? AND status='pending'",
+            (decision, now, approval_id),
+        )
+        return dict(conn.execute(
+            "SELECT id,run_id,tool_name,summary,status,created_at,resolved_at "
+            "FROM agent_approval WHERE id=?",
+            (approval_id,),
+        ).fetchone())
+
+    return await state.write(resolve)
+
+
+@router.post("/approvals/{approval_id}/approve")
+async def approve_agent_operation(approval_id: str, request: Request):
+    return await _resolve_approval(approval_id, "approved", request)
+
+
+@router.post("/approvals/{approval_id}/reject")
+async def reject_agent_operation(approval_id: str, request: Request):
+    return await _resolve_approval(approval_id, "rejected", request)
 
 
 @router.get("/runs/{run_id}/events")

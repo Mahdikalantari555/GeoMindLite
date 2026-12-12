@@ -112,6 +112,8 @@ export type AgentEvent =
     }
   | { type: "error"; code: string }
   | { type: "memory_proposal"; proposal_id: string; category: string }
+  | { type: "approval_required"; approval_id: string; tool_name: string; summary: string }
+  | { type: "approval_resolved"; approval_id: string; tool_name: string; status: "approved" | "rejected" | "expired" }
   | { type: "done"; conversation_id: string };
 
 export interface MemoryItem {
@@ -134,6 +136,16 @@ export interface MemoryProposal {
   source_run_id: string | null;
   source_conversation_id: string | null;
   memory_id: string | null;
+  created_at: number;
+  resolved_at: number | null;
+}
+
+export interface AgentApproval {
+  id: string;
+  run_id: string;
+  tool_name: string;
+  summary: string;
+  status: "pending" | "approved" | "rejected" | "expired";
   created_at: number;
   resolved_at: number | null;
 }

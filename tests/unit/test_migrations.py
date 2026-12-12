@@ -34,6 +34,12 @@ def test_fresh_database_applies_all_migrations(tmp_path: Path) -> None:
     conn.execute("INSERT INTO settings (key, value) VALUES ('a', 'b')")
     columns = {row[1] for row in conn.execute("PRAGMA table_info(background_job)")}
     assert {"job_id", "status", "result", "created_at", "updated_at", "parent_run_id"} <= columns
+    approval_columns = {
+        row[1] for row in conn.execute("PRAGMA table_info(agent_approval)")
+    }
+    assert {
+        "id", "run_id", "tool_name", "summary", "status", "created_at", "resolved_at"
+    } <= approval_columns
 
 
 def test_reopen_is_idempotent(tmp_path: Path) -> None:

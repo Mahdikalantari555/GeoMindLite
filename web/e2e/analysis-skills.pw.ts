@@ -75,6 +75,7 @@ async function mockGateway(page: import("@playwright/test").Page) {
         { type: "data-run", data: { run_id: "run-1" } },
         { type: "data-agent-status", data: { stage: "executing", sequence: 1, timestamp: 1 } },
         { type: "data-tool-call", data: { name: "layer_statistics", arguments: { layer_ids: ["red-1"] }, sequence: 2, timestamp: 1 } },
+        { type: "data-approval-required", data: { approval_id: "approval-1", tool_name: "scene_download", summary: "{\\\"scene_id\\\":\\\"scene-1\\\",\\\"sensor\\\":\\\"landsat\\\"}", sequence: 3, timestamp: 1 } },
         { type: "data-tool-result", data: { name: "layer_statistics", result: JSON.stringify({ job_id: "job-1", status: "running" }), sequence: 3, timestamp: 1 } },
         { type: "text-start", id: "text-1" },
         { type: "text-delta", id: "text-1", delta: "The raster analysis completed." },
@@ -91,6 +92,13 @@ async function mockGateway(page: import("@playwright/test").Page) {
       job_id: "job-1", kind: "layer-statistics", status: "succeeded", progress: 1,
       stage: "complete", error_code: null, correlation_id: "cid", created_at: 1, updated_at: 2,
     }});
+    if (path === "/api/v1/agent/approvals/approval-1/approve" && method === "POST") {
+      return route.fulfill({ json: {
+        id: "approval-1", run_id: "run-1", tool_name: "scene_download",
+        summary: "{\\\"scene_id\\\":\\\"scene-1\\\",\\\"sensor\\\":\\\"landsat\\\"}",
+        status: "approved", created_at: 1, resolved_at: 2,
+      }});
+    }
     if (path === "/api/v1/layers") return route.fulfill({ json: { layers: [
       { id: "red-1", name: "Red band", kind: "raster", source_path: "red.tif", band: "red", acquired_at: "2024-06-01", sensor: "landsat", crs: "EPSG:32639", width: 64, height: 64, dtype: "uint16", nodata: null, metadata: {}, style: {} },
       { id: "nir-1", name: "NIR band", kind: "raster", source_path: "nir.tif", band: "nir", acquired_at: "2024-06-01", sensor: "landsat", crs: "EPSG:32639", width: 64, height: 64, dtype: "uint16", nodata: null, metadata: {}, style: {} },
@@ -208,6 +216,9 @@ test("Agent timeline displays durable child-job progress and elapsed time", asyn
   await page.getByPlaceholder("Ask the agent…").fill("Calculate raster statistics.");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("The raster analysis completed.")).toBeVisible();
+  await expect(page.getByText("Approve operation · scene_download")).toBeVisible();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByText("approved", { exact: true })).toBeVisible();
   await page.getByText(/Activity timeline/).click();
   await expect(page.getByText("100% · complete")).toBeVisible();
 });
