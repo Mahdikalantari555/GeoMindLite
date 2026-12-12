@@ -102,7 +102,7 @@ jobs:
         env:
           GEOMINDLITE_WORKSPACE: ${{ runner.temp }}/geomindlite-e2e-workspace
         run: |
-          nohup uv run python -m geomindlite.server > "$RUNNER_TEMP/geomindlite-api.log" 2>&1 < /dev/null &
+          nohup uv run uvicorn geomindlite.server.app:create_app --factory --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/geomindlite-api.log" 2>&1 < /dev/null &
           for attempt in $(seq 1 45); do
             if curl -fsS http://127.0.0.1:8000/health | grep -q '"configured":true'; then exit 0; fi
             sleep 1
