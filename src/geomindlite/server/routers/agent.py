@@ -123,7 +123,8 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                     error_code = "agent_failed" if failed else None
                     def mark_terminal(conn, status=terminal_status, code=error_code):
                         conn.execute(
-                            "UPDATE agent_run SET status=?,error_code=?,updated_at=? WHERE run_id=?",
+                            "UPDATE agent_run SET status=?,error_code=?,updated_at=? "
+                            "WHERE run_id=?",
                             (status, code, time.time(), run_id),
                         )
 
