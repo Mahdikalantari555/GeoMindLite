@@ -4,6 +4,7 @@ import { Badge } from "./ui";
 export function Topbar() {
   const { state } = useStore();
   const health = state.health;
+  const project = health?.project;
   return (
     <header className="flex items-center gap-3 border-b border-neutral-800 bg-neutral-900 px-4 py-2">
       <span className="text-sm font-semibold tracking-wide text-emerald-400">
@@ -14,12 +15,12 @@ export function Topbar() {
       ) : (
         <>
           <Badge tone="info">v{health.version}</Badge>
-          {health.workspace.configured ? (
+          {project?.configured ?? health.workspace.configured ? (
             <Badge tone="ok">
-              workspace ready · search {health.search_readiness}
+              {project?.name ?? "Project"} · search {health.search_readiness}
             </Badge>
           ) : (
-            <Badge tone="warn">no workspace</Badge>
+            <Badge tone="warn">initializing Project</Badge>
           )}
         </>
       )}
