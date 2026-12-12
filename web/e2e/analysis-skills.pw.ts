@@ -7,7 +7,7 @@ const png = Buffer.from(
 
 async function mockGateway(
   page: import("@playwright/test").Page,
-  options: { activeRun?: boolean; waitForCancel?: boolean; rgbLayers?: boolean } = {},
+  options: { activeRun?: boolean; waitForCancel?: boolean; rgbLayers?: boolean; toolError?: boolean } = {},
 ) {
   let releaseCancellation: () => void = () => undefined;
   const cancellationRequested = new Promise<void>((resolve) => {
@@ -128,7 +128,7 @@ async function mockGateway(
         { type: "data-agent-status", data: { stage: "executing", sequence: 1, timestamp: 1 } },
         { type: "data-tool-call", data: { name: "layer_statistics", arguments: { layer_ids: ["red-1"] }, sequence: 2, timestamp: 1 } },
         { type: "data-approval-required", data: { approval_id: "approval-1", tool_name: "scene_download", summary: "{\\\"scene_id\\\":\\\"scene-1\\\",\\\"sensor\\\":\\\"landsat\\\"}", sequence: 3, timestamp: 1 } },
-        { type: "data-tool-result", data: { name: "layer_statistics", result: JSON.stringify({ job_id: "job-1", status: "running" }), sequence: 3, timestamp: 1 } },
+        { type: "data-tool-result", data: { name: "layer_statistics", result: options.toolError ? JSON.stringify({ error: "layer_not_found", message: "Layer not found." }) : JSON.stringify({ job_id: "job-1", status: "running" }), sequence: 3, timestamp: 1 } },
         { type: "text-start", id: "text-1" },
         { type: "text-delta", id: "text-1", delta: "The raster analysis completed." },
         { type: "text-end", id: "text-1" },
@@ -335,4 +335,16 @@ test("Layer Manager exposes validated RGB band assignment", async ({ page }) => 
     renderer: "rgb",
     rgb_bands: ["red", "green", "blue"],
   });
+});
+
+
+test("Agent timeline marks tool-level errors as failed", async ({ page }) => {
+  await mockGateway(page, { toolError: true });
+  await page.goto("/");
+  await page.getByPlaceholder("Ask the agent…").fill("Inspect a missing raster layer.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("The raster analysis completed.")).toBeVisible();
+  await page.getByText(/Activity timeline/).click();
+  await expect(page.locator('li[data-activity-status="failed"]')).toBeVisible();
+  await expect(page.getByText(/layer_not_found/)).toBeVisible();
 });

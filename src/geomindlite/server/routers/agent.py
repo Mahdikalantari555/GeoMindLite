@@ -51,6 +51,29 @@ def _sanitize_tool_value(value: Any, depth: int = 0) -> Any:
     return str(value)[:200]
 
 
+def _sanitize_tool_result(value: Any) -> str:
+    if not isinstance(value, str):
+        sanitized = _sanitize_tool_value(value)
+    else:
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError):
+            return value[:500]
+        sanitized = _sanitize_tool_value(parsed)
+    encoded = json.dumps(sanitized, ensure_ascii=False, separators=(",", ":"), default=str)
+    if len(encoded) <= 500:
+        return encoded
+    if isinstance(sanitized, dict):
+        compact = {
+            key: sanitized[key]
+            for key in ("job_id", "status", "error", "error_code")
+            if key in sanitized
+        }
+        compact["truncated"] = True
+        return json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps({"truncated": True})
+
+
 def _require_state(request: Request) -> AppState:
     state: AppState = request.app.state.core
     if state.workspace is None:
@@ -107,7 +130,7 @@ async def _start_agent_run(
                 "parameter_names": list(arguments)[:20]
             } if isinstance(arguments, dict) else {}
         elif safe.get("type") == "tool_result":
-            safe["result"] = _sanitize_tool_value(safe.get("result"))
+            safe["result"] = _sanitize_tool_result(safe.get("result"))
 
         def append(conn):
             conn.execute(

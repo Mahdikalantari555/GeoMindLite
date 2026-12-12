@@ -130,13 +130,14 @@ function toDisplayMessages(messages: UIMessage[]): ChatMessage[] {
           const resultPayload = parseJobResult(data.result);
           const jobId = typeof resultPayload?.job_id === "string" ? resultPayload.job_id : undefined;
           const jobStatus = typeof resultPayload?.status === "string" ? resultPayload.status : undefined;
+          const toolFailed = typeof resultPayload?.error === "string";
           const terminal = jobStatus === "succeeded" || jobStatus === "failed" || jobStatus === "cancelled";
           const existingJob = jobId ? activity.findIndex((item) => item.jobId === jobId) : -1;
           const targetIndex = existingJob >= 0 ? existingJob : target;
           if (targetIndex >= 0) {
             activity[targetIndex] = {
               ...activity[targetIndex],
-              status: jobId && !terminal ? "running" : jobStatus === "failed" ? "failed" : jobStatus === "cancelled" ? "cancelled" : "completed",
+              status: jobId && !terminal ? "running" : jobStatus === "failed" || toolFailed ? "failed" : jobStatus === "cancelled" ? "cancelled" : "completed",
               finishedAt: jobId && !terminal ? undefined : at,
               detail,
               jobId,
@@ -145,7 +146,7 @@ function toDisplayMessages(messages: UIMessage[]): ChatMessage[] {
             activity.push({
               id: String(data.sequence ?? `result-${index}`),
               label: name,
-              status: jobId && !terminal ? "running" : jobStatus === "failed" ? "failed" : jobStatus === "cancelled" ? "cancelled" : "completed",
+              status: jobId && !terminal ? "running" : jobStatus === "failed" || toolFailed ? "failed" : jobStatus === "cancelled" ? "cancelled" : "completed",
               startedAt: at,
               finishedAt: jobId && !terminal ? undefined : at,
               detail,
@@ -604,7 +605,12 @@ export function ChatRail(props: { map: MapHandle | null }) {
                     </summary>
                     <ol className="mt-2 space-y-2 border-s border-neutral-700 ps-3">
                       {message.activity.map((item) => (
-                        <li key={item.id} className="relative text-[11px]">
+                        <li
+            key={item.id}
+            data-activity-status={item.status}
+            aria-label={`${item.label}: ${item.status}`}
+            className="relative text-[11px]"
+          >
                           <span className={`absolute -start-[17px] top-1 h-1.5 w-1.5 rounded-full ${item.status === "running" ? "bg-amber-400" : item.status === "failed" ? "bg-red-500" : item.status === "cancelled" ? "bg-neutral-500" : "bg-emerald-500"}`} />
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-neutral-300">{item.label}</span>

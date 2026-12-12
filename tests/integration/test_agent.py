@@ -868,3 +868,17 @@ def test_tool_event_results_are_bounded_and_redact_workspace_paths():
     assert "source_path" not in sanitized["nested"]
     assert sanitized["nested"]["count"] == 3
     assert len(sanitized["nested"]["items"][0]) == 500
+
+    from geomindlite.server.routers.agent import _sanitize_tool_result
+
+    encoded = _sanitize_tool_result(json.dumps({
+        "job_id": "job-1",
+        "status": "running",
+        "source_path": "/private/workspace/data.tif",
+        "metadata": {"workspace_path": "/private/workspace"},
+    }))
+    persisted = json.loads(encoded)
+    assert persisted["job_id"] == "job-1"
+    assert persisted["status"] == "running"
+    assert "source_path" not in persisted
+    assert "workspace_path" not in persisted["metadata"]
