@@ -61,11 +61,52 @@ jobs:
     name: Browser E2E (Playwright)
     # Playwright 1.55 browser binaries do not support Ubuntu 26.04 yet.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            uv.lock
+            pyproject.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend test dependencies
+        working-directory: .
+        run: uv sync --group dev
+      - name: Prepare isolated FastAPI test workspace
+        working-directory: .
+        env:
+          GEOMINDLITE_WORKSPACE: ${{ runner.temp }}/geomindlite-e2e-workspace
+          GEOMINDLITE_E2E_LLM_URL: http://127.0.0.1:8001/v1
+        run: uv run python scripts/prepare-e2e-workspace.py
+      - name: Start deterministic mock LLM
+        working-directory: .
+        run: |
+          nohup node web/e2e/mock-llm-server.mjs > "$RUNNER_TEMP/mock-llm.log" 2>&1 < /dev/null &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8001/healthz >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/mock-llm.log"
+          exit 1
+      - name: Start real FastAPI gateway
+        working-directory: .
+        env:
+          GEOMINDLITE_WORKSPACE: ${{ runner.temp }}/geomindlite-e2e-workspace
+        run: |
+          nohup uv run python -m geomindlite.server > "$RUNNER_TEMP/geomindlite-api.log" 2>&1 < /dev/null &
+          for attempt in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8000/health | grep -q '"configured":true'; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/geomindlite-api.log"
+          exit 1
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1"
@@ -76,6 +117,8 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run browser tests
+        env:
+          GEOMINDLITE_E2E_REAL_BACKEND: "1"
         run: npx playwright test
       - name: Upload browser test artifacts
         if: always()
