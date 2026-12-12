@@ -147,3 +147,13 @@ The repository was developed through GitHub remote commits on feat/geoai-workspa
 - [x] 19.2 Install libfuse2t64 and squashfs-tools; enable APPIMAGE_EXTRACT_AND_RUN for linuxdeploy.
 - [ ] 19.3 Verify AppImage artifact generation, embedded application/sidecar payload and upload as geomindlite-linux-appimage.
 - [ ] 19.4 Download and launch on Fedora; verify WebKitGTK, native workspace picker, backend lifecycle and real-data use.
+
+
+## 20. Scope decision — desktop deferred (2026-12-12)
+
+Desktop packaging and native launch are out of the current delivery scope. The desktop CI job is disabled; do not mark any desktop packaging or native-runtime task complete based on the failed AppImage attempts.
+
+- [ ] 20.1 Resume desktop work only after explicit project prioritization.
+- [ ] 20.2 Reinspect the actual Tauri/linuxdeploy output tree before changing packaging logic.
+- [ ] 20.3 Produce and inspect a real Linux artifact, including executable, sidecar and native-library closure.
+- [ ] 20.4 Verify installation and GUI launch on Fedora, including WebKitGTK, native folder selection and sidecar lifecycle.
