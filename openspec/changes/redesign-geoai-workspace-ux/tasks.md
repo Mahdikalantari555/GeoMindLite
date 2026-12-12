@@ -1,53 +1,54 @@
 # Tasks: redesign-geoai-workspace-ux
 
-> Implementation checklist. Do not check a task until its code is implemented and its stated verification has run.
+> Implementation checklist. Check only work that is implemented and verified. CI evidence: [run 48957030064](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48957030064).
 
 ## 0. Baseline and protocol discovery
-- [ ] 0.1 Reconcile the OpenSpec change with the installed OpenSpec CLI and run `openspec validate redesign-geoai-workspace-ux`.
-- [x] 0.2 Inspect current React shell, ChatRail, API client, Agent SSE route/core, EventBus, JobRegistry, SQLite migrations and existing acquisition/knowledge/skills views.
-- [ ] 0.3 In a local checkout, capture backend/frontend baseline test, lint, type-check and build results before code changes.
-- [ ] 0.4 Inspect all JobRegistry submit call sites and define migration/retention compatibility against the current workspace fixture.
+- [ ] 0.1 Run `openspec validate redesign-geoai-workspace-ux` with the installed OpenSpec CLI. **NOT RUN:** no local checkout/CLI in this remote editing environment.
+- [x] 0.2 Inspect React shell, ChatRail, API client, Agent SSE/core, EventBus, JobRegistry, SQLite migrations and existing acquisition/knowledge/skills views.
+- [ ] 0.3 Capture local backend/frontend baseline checks before changes. **NOT RUN:** local checkout unavailable in this environment.
+- [x] 0.4 Inspect JobRegistry submit call sites and define migration/retention compatibility against workspace fixtures.
 
 ## 1. Durable Agent runs and jobs
-- [x] 1.1 Add append-only SQLite migration for durable background-job records and indexes; Agent run/event tables remain outstanding.
-- [x] 1.2 Persist job records and bounded terminal results through the existing single-writer storage facade.
-- [x] 1.3 Refactor Agent execution ownership so HTTP client disconnect does not cancel the run.
+- [x] 1.1 Add SQLite migrations for durable jobs, Agent runs/events, approved Memory, parent-child job linkage and operation approvals.
+- [x] 1.2 Persist job records and bounded terminal results through the single-writer storage facade.
+- [x] 1.3 Keep Agent execution alive after HTTP client disconnect; shield run submission and persist/replay events.
 - [x] 1.4 Add run list/detail/cancel and event replay endpoints with workspace-scoped validation and bounded pagination.
-- [x] 1.5 Add monotonically increasing event sequence IDs; persist before broadcast and replay before switching to live events.
-- [x] 1.6 Reconcile pending/running jobs and runs at startup; mark non-resumable work interrupted with stable codes.
-- [ ] 1.7 Propagate cancellation to Agent tasks and cancellable child jobs; ensure terminal state is persisted exactly once.
-- [ ] 1.8 Add tests for persistence, event ordering, reconnect, client disconnect, restart reconciliation, cancellation, retention and redaction.
+- [x] 1.5 Add monotonic event sequences; persist before broadcast and replay before switching to live events.
+- [x] 1.6 Reconcile pending/running jobs and runs at startup; mark interrupted work and expire pending operation approvals with stable codes.
+- [x] 1.7 Propagate cancellation to Agent tasks and linked child jobs; use cooperative cancellation checks in blockwise raster workers and guard terminal transitions.
+- [x] 1.8 Cover persistence, event replay/pagination, client disconnect, restart reconciliation, cancellation, retention, redaction and child-job cancellation. **PASS:** 125 Python tests.
 
 ## 2. Vercel AI SDK streaming adapter
-- [ ] 2.1 Select mutually compatible stable `ai` and `@ai-sdk/react` versions; install with Bun and commit generated `web/bun.lock`.
-- [ ] 2.2 Implement FastAPI adapter from Python Agent events to the documented AI SDK UI message stream protocol.
-- [ ] 2.3 Keep Python Agent orchestration, tool registry, GIS operations and approval enforcement unchanged in ownership.
-- [ ] 2.4 Migrate ChatRail to SDK message/status/stop handling and typed activity data parts.
-- [ ] 2.5 Add stream adapter/client tests for text, data parts, tool lifecycle, provider errors, abort and reconnect.
+- [x] 2.1 Pin compatible `ai` / `@ai-sdk/react` dependencies and commit the Bun lockfile.
+- [x] 2.2 Implement FastAPI-to-Vercel-AI-SDK UI message/data-part adapter.
+- [x] 2.3 Keep Python Agent orchestration, tool registry and GIS execution authoritative.
+- [x] 2.4 Migrate ChatRail to SDK messages/status/stop handling and typed activity data.
+- [x] 2.5 Cover text/data/tool/approval events, client disconnect, replay and cancellation. **PASS:** backend and browser suites.
+- [ ] 2.6 Add provider-token incremental text streaming and provider-specific error/reconnect UX coverage. Final text currently arrives as one completed text chunk.
 
 ## 3. Activity Timeline and restoration
-- [ ] 3.1 Define typed run and tool activity models shared by API and frontend.
-- [ ] 3.2 Render a collapsible per-assistant-message Timeline with stable tool item IDs, status, elapsed duration and actual progress.
-- [ ] 3.3 Add run discovery and restore active/history states after page refresh or conversation switch.
-- [ ] 3.4 Add Stop UI wired to backend cancellation; never display fabricated ETA or hidden chain-of-thought.
-- [ ] 3.5 Preserve rendering of historical conversations and legacy SSE event records.
+- [x] 3.1 Define typed run, job, Memory, approval and frontend activity models.
+- [x] 3.2 Render collapsible per-assistant-message Timeline with tool states, elapsed duration and actual backend progress.
+- [x] 3.3 Discover active runs and restore event history after refresh/conversation changes.
+- [x] 3.4 Wire Stop to backend cancellation, including linked child jobs; do not fabricate ETA or expose hidden reasoning.
+- [x] 3.5 Preserve historical conversation rendering and legacy SSE event compatibility.
 
 ## 4. Workspace and GIS UX
-- [ ] 4.1 Refactor App shell into resizable/collapsible Workspace, Map and Agent surfaces with responsive drawer/tab behavior.
-- [ ] 4.2 Add a Layer Manager with visibility, order, opacity, rename, remove, zoom-to and metadata/source inspection supported by current APIs.
-- [ ] 4.3 Add persistent raster/vector style editing using existing style contracts; expose only backend-supported controls.
-- [ ] 4.4 Improve Acquisition workflow with clear AOI/sensor/date/filter controls, result preview and effective-parameter review.
-- [ ] 4.5 Preserve document ingest/search/Q&A as a Knowledge/Library workflow, separate from teaching.
+- [x] 4.1 Add responsive Workspace/Map/Agent surfaces with resizable/collapsible panels and persisted layout preferences.
+- [x] 4.2 Add Layer Manager visibility/order, rename, remove, zoom-to, metadata and persistent raster opacity/palette styling.
+- [ ] 4.3 Extend current single-band raster style support to RGB-band assignment and vector symbology only after backend style contracts support them.
+- [x] 4.4 Add selectable AOI, sensor/date/filter controls, result preview and effective-query review. Cloud-cover filtering is explicitly client-side.
+- [x] 4.5 Keep document ingest/search/Q&A in Knowledge/Library, separate from Teach Agent.
 
 ## 5. Teach Agent
-- [ ] 5.1 Design typed Memory proposal/approval and CRUD contracts; distinguish contextual Memory from executable Skills.
-- [ ] 5.2 Add Teach Agent panel with approved Memory review/edit/disable/delete and provenance.
-- [ ] 5.3 Improve Skills authoring with guided visual/natural-language steps; keep the validated declarative DSL and advanced JSON editor optional.
-- [ ] 5.4 Add chat-to-teaching proposal flow with explicit user approval; never auto-save inferred memories or skills.
+- [x] 5.1 Add typed Memory proposal/approval and CRUD contracts, distinct from executable Skills.
+- [x] 5.2 Add Teach panel for approved Memory review/edit/disable/delete and provenance.
+- [x] 5.3 Add visual/natural-language Skill authoring, server validation, explicit approve-and-save, constrained DSL and optional JSON editor.
+- [x] 5.4 Add chat-to-teaching proposal flow; Memory requires explicit approval and Skill drafts are not saved/executed automatically.
 
 ## 6. Verification and delivery
-- [ ] 6.1 Run `uv run pytest` and `uv run ruff check src tests`.
-- [ ] 6.2 Run `bun run check`, `bun run test` and `bun run build`.
-- [ ] 6.3 Add deterministic Playwright coverage for responsive layout, teaching approval, stream timeline, refresh/replay and cancellation.
-- [ ] 6.4 Review migrations, API compatibility, security/redaction, resource bounds and complete diff.
-- [ ] 6.5 Update README/status docs only for behavior actually implemented and verified.
+- [x] 6.1 Run Python tests and Ruff in CI. **PASS:** 125 tests; lint passed.
+- [x] 6.2 Run TypeScript, Vitest and production build in CI. **PASS:** 11 Vitest tests; typecheck/build passed.
+- [x] 6.3 Add deterministic Playwright coverage for responsive layout, acquisition AOI, Skills validation/approval, Memory/operation approvals and Agent timeline/progress. **PASS:** 6 browser tests.
+- [ ] 6.4 Add Playwright refresh/replay and Stop/cancellation scenarios; backend integration tests cover those paths today.
+- [ ] 6.5 Complete final PR diff/security/compatibility review and keep the PR draft until remaining scope is resolved.
