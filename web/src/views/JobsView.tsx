@@ -39,7 +39,7 @@ export function JobsView() {
     async function connect() {
       try {
         await streamEvents((raw) => {
-          const event = raw as {type?:string;job_id?:string;kind?:string;status?:Job["status"];progress?:number;stage?:string|null;error_code?:string|null};
+          const event = raw as {type?:string;job_id?:string;kind?:string;status?:Job["status"];progress?:number;stage?:string|null;error_code?:string|null;payload?:{type?:string;stage?:string}};
           if (event.type === "job" && event.job_id) {
             setJobs((current) => {
               const existing = current.find((job) => job.job_id === event.job_id);
@@ -58,7 +58,10 @@ export function JobsView() {
                 : [next, ...current].slice(0, 100);
             });
           }
-          if (event.type === "agent_run") void reload();
+          if (event.type === "agent_run" && (
+            event.payload?.type === "done" ||
+            (event.payload?.type === "status" && event.payload.stage === "starting")
+          )) void reload();
         }, controller.signal);
       } catch {
         // Reconnect below unless this view has unmounted.
