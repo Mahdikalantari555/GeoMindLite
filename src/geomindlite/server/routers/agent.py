@@ -112,18 +112,29 @@ async def _start_agent_run(
         })
 
     async def execute(handle) -> dict[str, str]:
-        await state.write(lambda conn: conn.execute(
-            "UPDATE agent_run SET status='running',updated_at=? WHERE run_id=?",
-            (time.time(), run_id),
-        ))
-        await persist_event({"type": "status", "stage": "starting"})
         failed = False
+
+        async def persist_done_once() -> None:
+            exists = await state.read(lambda conn: conn.execute(
+                "SELECT 1 FROM agent_run_event WHERE run_id=? AND event_type='done' LIMIT 1",
+                (run_id,),
+            ).fetchone())
+            if exists is None:
+                await persist_event({"type": "done", "conversation_id": conversation_id})
+
         try:
+            await state.write(lambda conn: conn.execute(
+                "UPDATE agent_run SET status='running',updated_at=? "
+                "WHERE run_id=? AND status='pending'",
+                (time.time(), run_id),
+            ))
+            await persist_event({"type": "status", "stage": "starting"})
             async for event in run_chat(
                 state, workspace, conversation_id, body.message,
                 registry=registry, run_id=run_id,
             ):
                 failed = failed or event.get("type") == "error"
+                await persist_event(event)
                 if event.get("type") == "done":
                     terminal_status = "failed" if failed else "completed"
                     error_code = "agent_failed" if failed else None
@@ -131,26 +142,46 @@ async def _start_agent_run(
                     def mark_terminal(conn, status=terminal_status, code=error_code):
                         conn.execute(
                             "UPDATE agent_run SET status=?,error_code=?,updated_at=? "
-                            "WHERE run_id=?",
+                            "WHERE run_id=? AND status IN ('pending','running')",
                             (status, code, time.time(), run_id),
                         )
 
                     await state.write(mark_terminal)
-                await persist_event(event)
         except asyncio.CancelledError:
-            await state.write(lambda conn: conn.execute(
-                "UPDATE agent_run SET status='cancelled',error_code='run_cancelled',updated_at=? "
-                "WHERE run_id=?", (time.time(), run_id),
-            ))
-            await persist_event({"type": "error", "code": "run_cancelled"})
-            await persist_event({"type": "done", "conversation_id": conversation_id})
-            raise
+            def cancel_if_active(conn) -> str:
+                conn.execute(
+                    "UPDATE agent_run SET status='cancelled',error_code='run_cancelled',updated_at=? "
+                    "WHERE run_id=? AND status IN ('pending','running')",
+                    (time.time(), run_id),
+                )
+                row = conn.execute(
+                    "SELECT status FROM agent_run WHERE run_id=?", (run_id,)
+                ).fetchone()
+                return str(row["status"]) if row else "missing"
+
+            final_status = await state.write(cancel_if_active)
+            if final_status == "cancelled":
+                exists = await state.read(lambda conn: conn.execute(
+                    "SELECT 1 FROM agent_run_event WHERE run_id=? "
+                    "AND event_type='error' AND payload LIKE '%run_cancelled%' LIMIT 1",
+                    (run_id,),
+                ).fetchone())
+                if exists is None:
+                    await persist_event({"type": "error", "code": "run_cancelled"})
+                await persist_done_once()
+                raise
+            # A cancellation can race with normal completion. Do not overwrite
+            # a terminal result or report a completed run as cancelled.
+            await persist_done_once()
+            return {"run_id": run_id, "status": final_status}
         except Exception:
             await state.write(lambda conn: conn.execute(
                 "UPDATE agent_run SET status='failed',error_code='agent_failed',updated_at=? "
-                "WHERE run_id=?", (time.time(), run_id),
+                "WHERE run_id=? AND status IN ('pending','running')",
+                (time.time(), run_id),
             ))
             raise
+
         status = "failed" if failed else "completed"
         return {"run_id": run_id, "status": status}
 
@@ -509,32 +540,46 @@ async def replay_run_events(
 ) -> StreamingResponse:
     state = _require_state(request)
     queue = state.bus.subscribe()
-    run, rows = await state.read(lambda conn: (
-        conn.execute(
-            "SELECT status FROM agent_run WHERE run_id=?", (run_id,)
-        ).fetchone(),
-        [dict(row) for row in conn.execute(
-            "SELECT sequence,payload FROM agent_run_event "
-            "WHERE run_id=? AND sequence>? ORDER BY sequence LIMIT ?",
-            (run_id, after, limit),
-        ).fetchall()],
-    ))
+    run = await state.read(lambda conn: conn.execute(
+        "SELECT status FROM agent_run WHERE run_id=?", (run_id,)
+    ).fetchone())
     if run is None:
         state.bus.unsubscribe(queue)
         raise GeoLiteError("run_not_found", "Agent run was not found.", http_status=404)
 
     async def source() -> AsyncIterator[str]:
         last = after
+        done_seen = False
+        terminal = ("completed", "failed", "cancelled", "interrupted")
         try:
-            for row in rows:
-                last = int(row["sequence"])
-                payload = json.loads(row["payload"])
-                payload.update({"run_id": run_id, "sequence": last})
-                yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
-            replay_finished = bool(rows) and json.loads(rows[-1]["payload"]).get("type") == "done"
-            terminal = ("completed", "failed", "cancelled", "interrupted")
-            if replay_finished or run["status"] in terminal:
+            # Subscribe before reading, drain all persisted pages, then consume
+            # queued live events. Sequence checks discard overlap duplicates.
+            while True:
+                rows = await state.read(lambda conn: [
+                    dict(row) for row in conn.execute(
+                        "SELECT sequence,payload FROM agent_run_event "
+                        "WHERE run_id=? AND sequence>? ORDER BY sequence LIMIT ?",
+                        (run_id, last, limit),
+                    ).fetchall()
+                ])
+                for row in rows:
+                    sequence = int(row["sequence"])
+                    if sequence <= last:
+                        continue
+                    last = sequence
+                    payload = json.loads(row["payload"])
+                    done_seen = done_seen or payload.get("type") == "done"
+                    payload.update({"run_id": run_id, "sequence": sequence})
+                    yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                if len(rows) < limit:
+                    break
+
+            current = await state.read(lambda conn: conn.execute(
+                "SELECT status FROM agent_run WHERE run_id=?", (run_id,)
+            ).fetchone())
+            if done_seen or current is None or current["status"] in terminal:
                 return
+
             while True:
                 item = await queue.get()
                 if item.get("type") != "agent_run" or item.get("run_id") != run_id:
@@ -559,9 +604,34 @@ async def replay_run_events(
 @router.post("/runs/{run_id}/cancel")
 async def cancel_run(run_id: str, request: Request) -> dict[str, Any]:
     state = _require_state(request)
-    run = await state.jobs.cancel(run_id)
-    if run is None:
+    existing = await state.read(lambda conn: conn.execute(
+        "SELECT status,error_code FROM agent_run WHERE run_id=?", (run_id,)
+    ).fetchone())
+    if existing is None:
         raise GeoLiteError("run_not_found", "Agent run was not found.", http_status=404)
+    terminal = ("completed", "failed", "cancelled", "interrupted")
+    if existing["status"] in terminal:
+        return {
+            "run_id": run_id, "status": existing["status"],
+            "error_code": existing["error_code"],
+        }
+
+    job = await state.jobs.cancel(run_id)
+    if job is None:
+        latest = await state.read(lambda conn: conn.execute(
+            "SELECT status,error_code FROM agent_run WHERE run_id=?", (run_id,)
+        ).fetchone())
+        if latest is None:
+            raise GeoLiteError("run_not_found", "Agent run was not found.", http_status=404)
+        if latest["status"] in terminal:
+            return {
+                "run_id": run_id, "status": latest["status"],
+                "error_code": latest["error_code"],
+            }
+        raise GeoLiteError(
+            "run_not_cancellable", "The active run has no cancellable worker.",
+            http_status=409,
+        )
 
     def finalize_unstarted(conn):
         row = conn.execute(
@@ -598,7 +668,14 @@ async def cancel_run(run_id: str, request: Request) -> dict[str, Any]:
             "type": "agent_run", "run_id": run_id,
             "sequence": payload["sequence"], "payload": payload,
         })
-    return {"run_id": run_id, "status": run["status"], "error_code": run["error_code"]}
+    latest = await state.read(lambda conn: conn.execute(
+        "SELECT status,error_code FROM agent_run WHERE run_id=?", (run_id,)
+    ).fetchone())
+    return {
+        "run_id": run_id,
+        "status": latest["status"] if latest else job["status"],
+        "error_code": latest["error_code"] if latest else job["error_code"],
+    }
 
 
 @router.get("/conversations")
