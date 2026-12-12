@@ -36,11 +36,12 @@
 ## 4. Project and GIS UX
 - [x] 4.1 Rename the user-facing workspace panel to Project while retaining internal storage/API compatibility.
 - [x] 4.2 Initialize a persistent Default Project automatically on first launch; manual project creation is not required for normal use.
-- [x] 4.3 Add responsive Project/Map/Agent surfaces with resizable/collapsible panels and persisted layout preferences.
-- [x] 4.4 Add Layer Manager visibility/order, rename, remove, zoom-to, metadata and persistent raster opacity/palette/stretch controls.
-- [x] 4.5 Expose the existing RGB raster renderer with validated distinct source-band assignment; vector symbology remains unsupported by the raster-only layer model.
-- [x] 4.6 Add selectable AOI, sensor/date/filter controls, result preview and effective-query review. Cloud-cover filtering is explicitly client-side.
-- [x] 4.7 Keep document ingest/search/Q&A in Knowledge/Library, separate from Teach Agent.
+- [x] 4.3 Allow optional additional Project creation and activation without deleting the previous Project; reject attempts to overwrite the currently active Project.
+- [x] 4.4 Add responsive Project/Map/Agent surfaces with resizable/collapsible panels and persisted layout preferences.
+- [x] 4.5 Add Layer Manager visibility/order, rename, remove, zoom-to, metadata and persistent raster opacity/palette/stretch controls.
+- [x] 4.6 Expose the existing RGB raster renderer with validated distinct source-band assignment; vector symbology remains unsupported by the raster-only layer model.
+- [x] 4.7 Add selectable AOI, sensor/date/filter controls, result preview and effective-query review. Cloud-cover filtering is explicitly client-side.
+- [x] 4.8 Keep document ingest/search/Q&A in Knowledge/Library, separate from Teach Agent.
 
 ## 5. Teach Agent
 - [x] 5.1 Add typed Memory proposal/approval and CRUD contracts, distinct from executable Skills.
