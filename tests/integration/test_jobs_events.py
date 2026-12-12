@@ -363,3 +363,38 @@ async def test_pending_job_cancel_before_task_start_is_terminal_and_sticky():
     with pytest.raises(asyncio.CancelledError):
         await registry._run(job, must_not_run)
     assert registry.get(job.job_id)["status"] == "cancelled"
+
+
+async def test_job_registration_finishes_when_submit_caller_is_cancelled(
+    app, tmp_path, monkeypatch
+):
+    from geomindlite.workspace import create_workspace
+
+    workspace = create_workspace(tmp_path / "cancelled-job-registration")
+    await app.state.core.install_workspace(workspace)
+    registry = app.state.core.jobs
+    original_persist = registry._persist
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed_persist(job):
+        entered.set()
+        await release.wait()
+        await original_persist(job)
+
+    monkeypatch.setattr(registry, "_persist", delayed_persist)
+
+    async def wait_forever(handle):
+        await asyncio.Event().wait()
+
+    submission = asyncio.create_task(
+        registry.submit("agent-child", wait_forever, job_id="cancelled-submit-child")
+    )
+    await asyncio.wait_for(entered.wait(), timeout=1)
+    submission.cancel()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await submission
+
+    result = await registry.cancel("cancelled-submit-child")
+    assert result["status"] == "cancelled"

@@ -174,18 +174,37 @@ class JobRegistry:
             kind=kind,
             parent_run_id=parent_run_id,
         )
+        registration = asyncio.create_task(self._register(job, fn))
+        try:
+            await asyncio.shield(registration)
+        except asyncio.CancelledError:
+            # Finish durable registration before propagating caller cancellation.
+            # Agent-run cancellation can then discover and cancel this child job.
+            try:
+                await asyncio.shield(registration)
+            except Exception:
+                log.exception("job %s registration failed after caller cancellation", job.job_id)
+            raise
+        return job.job_id
+
+    async def _register(
+        self, job: Job, fn: Callable[[JobHandle], Awaitable[Any]]
+    ) -> None:
         with self._lock:
             if job.job_id in self._jobs:
                 raise GeoLiteError("job_conflict", "Job ID already exists.", http_status=409)
-        with self._lock:
             self._evict_locked()
             self._jobs[job.job_id] = job
-        await self._persist(job)
-        loop = asyncio.get_running_loop()
-        self._loop = loop
-        job.task = loop.create_task(self._run(job, fn))
-        self._publish(job)
-        return job.job_id
+        try:
+            await self._persist(job)
+            loop = asyncio.get_running_loop()
+            self._loop = loop
+            job.task = loop.create_task(self._run(job, fn))
+            self._publish(job)
+        except Exception:
+            with self._lock:
+                self._jobs.pop(job.job_id, None)
+            raise
 
     async def _run(self, job: Job, fn: Callable[[JobHandle], Awaitable[Any]]) -> None:
         handle = JobHandle(
