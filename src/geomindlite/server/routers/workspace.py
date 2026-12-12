@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from anyio import to_thread
@@ -56,8 +57,15 @@ def _require_workspace(request: Request) -> Workspace:
 async def create(body: CreateWorkspaceBody, request: Request) -> dict[str, Any]:
     """Create and activate a Project; the previously active Project is preserved."""
     state = _state(request)
+    target = Path(body.path).expanduser().resolve()
+    if state.workspace is not None and target == state.workspace.root.resolve():
+        raise GeoLiteError(
+            "project_already_active",
+            "This Project is already active; choose a different directory to create another Project.",
+            http_status=409,
+        )
     workspace = await to_thread.run_sync(
-        partial(create_workspace, body.path, overwrite_ok=body.overwrite_ok)
+        partial(create_workspace, target, overwrite_ok=body.overwrite_ok)
     )
     await state.install_workspace(workspace)
     return workspace.status()
