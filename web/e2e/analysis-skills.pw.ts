@@ -7,6 +7,7 @@ const png = Buffer.from(
 
 async function mockGateway(page: import("@playwright/test").Page) {
   let saved = false;
+  let validated = false;
   const memories: Record<string, unknown>[] = [];
   const proposals: Record<string, unknown>[] = [];
   await page.route("**/api/**", async (route) => {
@@ -113,7 +114,13 @@ async function mockGateway(page: import("@playwright/test").Page) {
         { action: "calculate_index", params: { index: "ndvi", red_layer_id: "red-1", nir_layer_id: "nir-1" } },
       ] },
     }});
+    if (path === "/api/v1/skills/validate" && method === "POST") {
+      const body = request.postDataJSON() as {definition:unknown};
+      validated = true;
+      return route.fulfill({ json: { valid: true, definition: body.definition }});
+    }
     if (path === "/api/v1/skills" && method === "POST") {
+      if (!validated) return route.fulfill({ status: 409, json: { error: { code: "skill_not_validated" } } });
       const body = request.postDataJSON() as {definition?:{steps?:{params?:Record<string,unknown>}[]}};
       const params = body.definition?.steps?.[0]?.params;
       if (params?.index !== "savi" || params?.soil_factor !== 0.6) {
@@ -173,7 +180,9 @@ test("Skills tab drafts, validates, saves and runs a workflow", async ({ page })
   await expect(page.getByText("Visual workflow editor")).toBeVisible();
   await page.locator('select[aria-label="Index"]').selectOption("savi");
   await page.getByLabel("Soil factor").fill("0.6");
-  await page.getByRole("button", { name: "Validate and save version" }).click();
+  await page.getByRole("button", { name: "Validate draft" }).click();
+  await expect(page.getByText("Draft validated. Approve it to save an executable version.")).toBeVisible();
+  await page.getByRole("button", { name: "Approve and save version" }).click();
   await expect(page.getByText("Field health check").first()).toBeVisible();
   await page.getByRole("button", { name: "Run skill" }).click();
   await expect(page.getByText("succeeded")).toBeVisible();

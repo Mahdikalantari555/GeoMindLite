@@ -67,6 +67,7 @@ export function SkillsView() {
   const [model, setModel] = useState("");
   const [newAction, setNewAction] = useState<SkillAction>("statistics");
   const [pointDrafts, setPointDrafts] = useState<Record<number, string>>({});
+  const [validated, setValidated] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -96,6 +97,7 @@ export function SkillsView() {
     const current = parseDraft(draft);
     if (!current) return;
     setDraft(JSON.stringify(transform(current), null, 2));
+    setValidated(false);
   }
 
   function updateStep(index: number, transform: (step: SkillStep) => SkillStep) {
@@ -161,6 +163,7 @@ export function SkillsView() {
     try {
       const result = await api.draftSkill(description.trim(), name.trim() || undefined);
       setDraft(JSON.stringify(result.definition, null, 2));
+      setValidated(false);
       setModel(result.model);
       setNotice("Review and edit each step before saving.");
     } catch (cause) {
@@ -170,10 +173,32 @@ export function SkillsView() {
     }
   }
 
-  async function save() {
+  async function validateDraft() {
     const definition = parseDraft(draft);
     if (!definition) {
       setError("The workflow definition is invalid.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice("");
+    try {
+      const result = await api.validateSkill(definition);
+      setDraft(JSON.stringify(result.definition, null, 2));
+      setValidated(true);
+      setNotice("Draft validated. Approve it to save an executable version.");
+    } catch (cause) {
+      setValidated(false);
+      setError(message(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save() {
+    const definition = parseDraft(draft);
+    if (!definition || !validated) {
+      setError("Validate the current draft before approving and saving it.");
       return;
     }
     setBusy(true);
@@ -292,6 +317,7 @@ export function SkillsView() {
                     <Input
                       value={pointDrafts[index] ?? (Array.isArray(params.point) ? params.point.join(", ") : "")}
                       onChange={(value) => {
+                        setValidated(false);
                         setPointDrafts((current) => ({ ...current, [index]: value }));
                         const pair = value.split(",").map((part) => Number(part.trim()));
                         if (pair.length === 2 && pair.every(Number.isFinite) && pair[0] >= -180 && pair[0] <= 180 && pair[1] >= -90 && pair[1] <= 90) {
@@ -401,10 +427,13 @@ export function SkillsView() {
           </div>
           <details className="mt-3">
             <summary className="cursor-pointer text-xs text-neutral-400">Advanced definition editor (JSON)</summary>
-            <textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={12} spellCheck={false} className="mt-2 w-full rounded border border-neutral-700 bg-neutral-950 p-2 font-mono text-[11px]" />
+            <textarea value={draft} onChange={(event) => { setDraft(event.target.value); setValidated(false); }} rows={12} spellCheck={false} className="mt-2 w-full rounded border border-neutral-700 bg-neutral-950 p-2 font-mono text-[11px]" />
           </details>
           <p className="mt-2 text-[10px] text-neutral-500">The server validates every layer/ROI reference and the declarative operation schema. No generated code is executed.</p>
-          <Button className="mt-2" disabled={busy || !preview.steps.length} onClick={() => void save()}>{busy ? <Spinner /> : "Validate and save version"}</Button>
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            <Button variant="ghost" disabled={busy || !preview.steps.length} onClick={() => void validateDraft()}>{busy ? <Spinner /> : "Validate draft"}</Button>
+            <Button disabled={busy || !validated || !preview.steps.length} onClick={() => void save()}>Approve and save version</Button>
+          </div>
         </Card>
       )}
 

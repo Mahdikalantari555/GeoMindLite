@@ -17,6 +17,7 @@ from geomindlite.skills import (
     list_skill_runs,
     list_skills,
     save_skill,
+    validate_definition,
 )
 
 router = APIRouter(prefix="/skills", tags=["skills"])
@@ -62,6 +63,12 @@ async def skill_draft(body: DraftBody, request: Request):
             "llm_unavailable", "Configure a working LLM provider before drafting a skill.",
             http_status=503,
         ) from exc
+
+
+@router.post("/validate")
+async def skill_validate(body: SaveBody, request: Request):
+    definition = validate_definition(body.definition, _state(request).workspace)
+    return {"valid": True, "definition": definition.model_dump()}
 
 
 @router.post("")
