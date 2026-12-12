@@ -39,13 +39,15 @@ Verified run [48960252029](https://github.com/Mahdikalantari555/GeoMindLite/acti
 - Python/Ruff: **132 tests passed**; lint passed.
 - Frontend: TypeScript, **11 Vitest tests**, and production build passed.
 - Playwright: **11 browser tests** (10 mocked-gateway scenarios plus one real FastAPI test using a deterministic mock LLM), covering refresh/replay, backend cancellation, streamed provider text, RGB styling, Skills and Memory approvals.
+- OpenSpec: `openspec validate redesign-geoai-workspace-ux --strict` passed.
+- Base-branch baseline (PR base SHA `87bd6fcc`): Ruff and **107 Python tests** passed; TypeScript, **11 Vitest tests**, and production build passed.
 - Desktop sidecar/Tauri compile was skipped because this change does not modify desktop code.
 - The real-backend test uses an empty workspace and deterministic mock LLM; it does not establish live MPC archive correctness or real-data raster behavior.
 
 ## Remaining work
 
-- Live MPC archive / local-data smoke validation is **NOT RUN**: the real archive and user workspace data are not available in this environment.
-- OpenSpec CLI validation and a pre-change local baseline are **NOT RUN** because this remote session has no local repository checkout; CI covers the implemented test suites.
+- Live MPC archive / user-local-data smoke validation is **NOT RUN**: the archive and user workspace data are not available to this remote session. The real-FastAPI browser test uses an isolated empty workspace and deterministic mock LLM; it does not validate live catalog access or real raster data.
+- A direct local clone is also **BLOCKED** in this environment because `github.com` DNS resolution fails; all repository checks above ran on GitHub Actions.
 - Vector symbology is intentionally unsupported by the current raster-only layer model. Desktop packaging remains out of scope for this UX change.
 - Native Tauri window/folder-dialog interaction, installed-package launch and Fedora AppImage runtime verification remain separate desktop tasks.
 
