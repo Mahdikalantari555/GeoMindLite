@@ -244,18 +244,18 @@ test("Skills tab drafts, validates, saves and runs a workflow", async ({ page })
 });
 
 
-test("workspace and agent panels collapse and restore their default layout", async ({ page }) => {
+test("Project and agent panels collapse and restore their default layout", async ({ page }) => {
   await mockGateway(page);
   await page.goto("/");
-  await page.getByRole("button", { name: "Hide Workspace" }).click();
-  await expect(page.getByRole("button", { name: "Show Workspace" })).toBeVisible();
+  await page.getByRole("button", { name: "Hide Project" }).click();
+  await expect(page.getByRole("button", { name: "Show Project" })).toBeVisible();
   await page.getByRole("button", { name: "Hide Agent" }).click();
   await expect(page.getByRole("button", { name: "Show Agent" })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("button", { name: "Show Workspace" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show Project" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Show Agent" })).toBeVisible();
   await page.getByRole("button", { name: "Reset layout" }).click();
-  await expect(page.getByRole("button", { name: "Hide Workspace" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hide Project" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Hide Agent" })).toBeVisible();
 });
 
