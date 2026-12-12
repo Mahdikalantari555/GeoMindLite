@@ -18,7 +18,7 @@ Under construction — spec-driven development in the open. See `openspec/` for 
 - **Teach Agent:** approved Memory has proposal/approve/reject/edit/disable/delete flows and is supplied as untrusted reference context. Skills use a visual declarative workflow editor, server validation, explicit approve-and-save, execution and run history.
 - **Workspace:** responsive Workspace/Map/Agent surfaces; desktop panels resize, collapse and restore persisted layout preferences. The Layer Manager supports visibility, ordering, rename, removal, zoom-to, metadata and persistent single-band and RGB raster styling.
 - **Acquisition:** selectable AOI, sensor/date controls, result preview and an effective-query summary. Cloud-cover filtering is currently a client-side preview filter; AOI, sensor and dates are sent to the catalog search.
-- **Streaming limitation:** the FastAPI adapter emits Vercel AI SDK UI message/data parts and live tool/job events. Final model text is currently delivered as a completed text chunk rather than provider-token streaming.
+- **Streaming:** the FastAPI adapter emits Vercel AI SDK UI message/data parts, provider text deltas and live tool/job events. Tool-call arguments are assembled from streaming deltas; providers that reject or ignore SSE fall back to a normal completion.
 - **Desktop foundation:** existing Tauri 2 Rust shell, native workspace folder picker, dynamic-port Python sidecar and packaging workflows remain separate from this UX change.
 
 | Capability | State |
@@ -44,7 +44,6 @@ Verified run [48957030064](https://github.com/Mahdikalantari555/GeoMindLite/acti
 
 ## Remaining work
 
-- Add provider-token incremental text streaming while keeping tool-call reasoning private.
 - Add Playwright coverage for browser refresh/replay and Stop/cancellation; backend integration tests currently cover those paths.
 - Vector symbology is not exposed because the current layer model is raster-only; RGB band assignment and single-band stretch/palette controls use the existing raster style contract.
 - Add real-FastAPI browser tests (mock only the LLM boundary) and run a separately labelled smoke test against user-provided local data / MPC archive.
