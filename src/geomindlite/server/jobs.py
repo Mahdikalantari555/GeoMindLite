@@ -14,7 +14,7 @@ import time
 import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from anyio import to_thread
@@ -84,6 +84,7 @@ class JobRegistry:
         self._bound = bound
         self._jobs: OrderedDict[str, Job] = OrderedDict()
         self._lock = threading.Lock()
+        self._update_lock = asyncio.Lock()
         self._db: Database | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
@@ -186,12 +187,20 @@ class JobRegistry:
             )
 
     async def _update(self, job: Job, **fields: Any) -> None:
-        with self._lock:
+        async with self._update_lock:
+            candidate = replace(job, pending_updates=[])
             for key, value in fields.items():
-                setattr(job, key, value)
-            job.updated_at = time.time()
-        await self._persist(job)
-        self._publish(job)
+                setattr(candidate, key, value)
+            candidate.updated_at = time.time()
+            await self._persist(candidate)
+            with self._lock:
+                job.status = candidate.status
+                job.progress = candidate.progress
+                job.stage = candidate.stage
+                job.result = candidate.result
+                job.error_code = candidate.error_code
+                job.updated_at = candidate.updated_at
+            self._publish(job)
 
     async def _persist(self, job: Job) -> None:
         if self._db is None:
@@ -203,6 +212,7 @@ class JobRegistry:
             )
             if len(result_json.encode("utf-8")) > _RESULT_LIMIT:
                 result_json = json.dumps({"error_code": "job_result_too_large"})
+                job.result = {"error_code": "job_result_too_large"}
                 job.error_code = job.error_code or "job_result_too_large"
         values = (
             job.job_id, job.kind, job.status, job.progress, job.stage, result_json,
@@ -266,8 +276,13 @@ class JobRegistry:
 
     async def shutdown(self, timeout: float = 5.0) -> None:
         with self._lock:
-            tasks = [j.task for j in self._jobs.values() if j.task and not j.is_terminal]
-        for task in tasks:
+            jobs = list(self._jobs.values())
+            tasks = [job.task for job in jobs if job.task and not job.task.done()]
+            cancellable = [
+                job.task for job in jobs
+                if job.task and not job.task.done() and not job.is_terminal
+            ]
+        for task in cancellable:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
