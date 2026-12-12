@@ -109,6 +109,16 @@ export type AgentEvent =
   | { type: "error"; code: string }
   | { type: "done"; conversation_id: string };
 
+export interface AgentRun {
+  run_id: string;
+  conversation_id: string;
+  status: "pending" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+  error_code: string | null;
+  last_sequence: number;
+  created_at: number;
+  updated_at: number;
+}
+
 export interface Conversation {
   id: string;
   title: string | null;
