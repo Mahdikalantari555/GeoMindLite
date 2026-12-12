@@ -41,10 +41,13 @@ Set `GEOMINDLITE_PROJECT` to use a different Project directory. Existing install
 
 ## Verified CI evidence
 
-Verified PR run [48964958020](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48964958020) predates the Default Project changes. A fresh CI run is required for the current head.
+Latest Project-first validation: [run 48966565331](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48966565331).
 
-- Previous baseline: Python/Ruff **132 tests passed**; TypeScript, **11 Vitest tests**, production build and **11 Playwright tests** passed.
-- Base-branch regression baseline against PR base SHA `87bd6fcc`: Ruff + **107 Python tests**, TypeScript + **11 Vitest tests**, and production build passed.
+- Python/Ruff: **137 tests passed**; lint passed.
+- Frontend: TypeScript, **11 Vitest tests**, and production build passed.
+- Playwright: **11 browser tests passed** (10 mocked-gateway scenarios plus one real FastAPI / deterministic mock-LLM scenario), including Project panel collapse/restore.
+- OpenSpec strict validation passed.
+- Base-branch regression baseline against PR base SHA `87bd6fcc`: Ruff + **107 Python tests**, TypeScript + **11 Vitest tests**, and production build passed in [run 48966368053](https://github.com/Mahdikalantari555/GeoMindLite/actions/runs/48966368053).
 - Desktop sidecar/Tauri compile was skipped because this change does not modify desktop code.
 
 ## Validation ownership
