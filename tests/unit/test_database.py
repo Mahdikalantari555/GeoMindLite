@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -93,3 +94,32 @@ def test_degraded_vector_when_extension_missing(
     db = _open(tmp_path / "t.sqlite3")
     assert db.vector_ready is False
     assert db.fts_ready is True  # FTS5 ships with CPython's SQLite
+
+
+def test_close_waits_for_inflight_writer_transaction(tmp_path: Path) -> None:
+    db = _open(tmp_path / "close-race.sqlite3")
+    entered = threading.Event()
+    release = threading.Event()
+    closed = threading.Event()
+
+    def write_transaction():
+        def hold(conn):
+            entered.set()
+            assert release.wait(timeout=5)
+            conn.execute("CREATE TABLE close_race (value INTEGER)")
+        db.write(hold)
+
+    writer = threading.Thread(target=write_transaction)
+    writer.start()
+    assert entered.wait(timeout=5)
+
+    closer = threading.Thread(target=lambda: (db.close(), closed.set()))
+    closer.start()
+    assert not closed.wait(timeout=0.05)
+
+    release.set()
+    writer.join(timeout=5)
+    closer.join(timeout=5)
+    assert not writer.is_alive()
+    assert not closer.is_alive()
+    assert closed.is_set()

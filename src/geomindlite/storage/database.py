@@ -127,7 +127,10 @@ class Database:
             return result
 
     def close(self) -> None:
-        self._writer.close()
+        # Serialize shutdown with in-flight writer transactions. Closing a
+        # sqlite connection from another thread during COMMIT is unsafe.
+        with self._write_lock:
+            self._writer.close()
 
     # -- introspection ----------------------------------------------------
 

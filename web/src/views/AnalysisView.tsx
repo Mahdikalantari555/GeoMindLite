@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { Badge, Button, Card, Input, Spinner } from "../components/ui";
-import type { Job, Layer, Roi } from "../lib/types";
+import type { Layer, Roi } from "../lib/types";
 
 function errorMessage(error: unknown): string {
   return error instanceof ApiError
