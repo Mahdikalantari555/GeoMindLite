@@ -4,7 +4,7 @@
 
 Define a coherent local-first GIS workspace in which data, layers, analysis, teaching and the GeoAI Agent remain connected to a persistent map.
 
-## Requirements
+## ADDED Requirements
 
 ### Requirement: Balanced workspace layout
 
