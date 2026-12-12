@@ -11,10 +11,16 @@ import { StoreProvider, useStore } from "./lib/store";
 import { cx } from "./components/ui";
 
 type Tab = "acquire" | "knowledge" | "analysis" | "skills" | "settings";
+type Surface = "workspace" | "map" | "agent";
+type DragState = { side: "workspace" | "agent"; startX: number; startWidth: number };
 
 function Shell() {
   const [tab, setTab] = useState<Tab>("acquire");
   const [map, setMap] = useState<MapHandle | null>(null);
+  const [mobileSurface, setMobileSurface] = useState<Surface>("map");
+  const [workspaceWidth, setWorkspaceWidth] = useState(320);
+  const [agentWidth, setAgentWidth] = useState(384);
+  const drag = useRef<DragState | null>(null);
   const { state, dispatch } = useStore();
   const drawStateRef = useRef(state.drawPoints);
   drawStateRef.current = state.drawPoints;
@@ -28,48 +34,135 @@ function Shell() {
     }
   };
 
+  const beginResize = (side: DragState["side"], event: React.PointerEvent<HTMLDivElement>) => {
+    if (window.matchMedia("(max-width: 767px)").matches) return;
+    const width = side === "workspace" ? workspaceWidth : agentWidth;
+    drag.current = { side, startX: event.clientX, startWidth: width };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const resize = (event: React.PointerEvent<HTMLDivElement>) => {
+    const active = drag.current;
+    if (!active) return;
+    const delta = event.clientX - active.startX;
+    if (active.side === "workspace") {
+      setWorkspaceWidth(Math.max(248, Math.min(520, active.startWidth + delta)));
+    } else {
+      setAgentWidth(Math.max(300, Math.min(560, active.startWidth - delta)));
+    }
+  };
+
+  const endResize = () => {
+    drag.current = null;
+  };
+
+  const workspace = (
+    <section aria-label="Workspace" className="flex h-full min-h-0 flex-col overflow-hidden border-e border-neutral-800 bg-neutral-900/30">
+      <nav aria-label="Workspace tools" className="flex shrink-0 flex-wrap items-center gap-1 border-b border-neutral-800 p-2">
+        {(
+          [
+            ["acquire", "Data"],
+            ["knowledge", "Knowledge"],
+            ["analysis", "Analysis"],
+            ["skills", "Skills"],
+            ["settings", "Settings"],
+          ] as [Tab, string][]
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            aria-current={tab === key ? "page" : undefined}
+            className={cx(
+              "rounded-md px-2.5 py-1.5 text-xs",
+              tab === key
+                ? "bg-emerald-800/60 text-emerald-300"
+                : "text-neutral-400 hover:bg-neutral-800",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {tab === "acquire" && <AcquireView map={map} />}
+        {tab === "knowledge" && <KnowledgeView />}
+        {tab === "analysis" && <AnalysisView />}
+        {tab === "skills" && <SkillsView />}
+        {tab === "settings" && <SettingsView />}
+      </div>
+    </section>
+  );
+
+  const mapSurface = (
+    <main aria-label="Map workspace" className="relative h-full min-w-0 flex-1">
+      <MapCanvas onMapReady={setMap} onMapClick={onMapClick} />
+    </main>
+  );
+
+  const agent = (
+    <section aria-label="GeoAI Agent" className="h-full min-h-0 overflow-hidden">
+      <ChatRail map={map} />
+    </section>
+  );
+
   return (
     <div className="flex h-full flex-col">
       <Topbar />
-      <div className="flex min-h-0 flex-1">
-        <nav className="flex w-14 flex-col items-center gap-1 border-e border-neutral-800 bg-neutral-900/60 py-3">
-          {(
-            [
-              ["acquire", "Acquire"],
-              ["knowledge", "Knowledge"],
-              ["analysis", "Analysis"],
-              ["skills", "Skills"],
-              ["settings", "Settings"],
-            ] as [Tab, string][]
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => setTab(key)}
-              className={cx(
-                "w-12 rounded-md py-1.5 text-[10px] leading-tight",
-                tab === key
-                  ? "bg-emerald-800/60 text-emerald-300"
-                  : "text-neutral-400 hover:bg-neutral-800",
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
 
-        <div className="w-80 shrink-0 overflow-y-auto border-e border-neutral-800 bg-neutral-900/30">
-          {tab === "acquire" && <AcquireView map={map} />}
-          {tab === "knowledge" && <KnowledgeView />}
-          {tab === "analysis" && <AnalysisView />}
-          {tab === "skills" && <SkillsView />}
-          {tab === "settings" && <SettingsView />}
-        </div>
+      <nav aria-label="Mobile workspace navigation" className="flex shrink-0 border-b border-neutral-800 bg-neutral-950 md:hidden">
+        {([
+          ["workspace", "Workspace"],
+          ["map", "Map"],
+          ["agent", "Agent"],
+        ] as [Surface, string][]).map(([surface, label]) => (
+          <button
+            key={surface}
+            onClick={() => setMobileSurface(surface)}
+            aria-current={mobileSurface === surface ? "page" : undefined}
+            className={cx(
+              "flex-1 px-3 py-2.5 text-sm",
+              mobileSurface === surface
+                ? "border-b-2 border-emerald-500 text-emerald-300"
+                : "text-neutral-400",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
 
-        <main className="relative min-w-0 flex-1">
-          <MapCanvas onMapReady={setMap} onMapClick={onMapClick} />
-        </main>
+      <div className="hidden min-h-0 flex-1 md:flex">
+        <div style={{ width: workspaceWidth, flex: "0 0 auto" }}>{workspace}</div>
+        <div
+          role="separator"
+          aria-label="Resize workspace panel"
+          aria-orientation="vertical"
+          aria-valuenow={workspaceWidth}
+          onPointerDown={(event) => beginResize("workspace", event)}
+          onPointerMove={resize}
+          onPointerUp={endResize}
+          onPointerCancel={endResize}
+          className="w-1 shrink-0 cursor-col-resize touch-none bg-neutral-800 hover:bg-emerald-600"
+        />
+        {mapSurface}
+        <div
+          role="separator"
+          aria-label="Resize Agent panel"
+          aria-orientation="vertical"
+          aria-valuenow={agentWidth}
+          onPointerDown={(event) => beginResize("agent", event)}
+          onPointerMove={resize}
+          onPointerUp={endResize}
+          onPointerCancel={endResize}
+          className="w-1 shrink-0 cursor-col-resize touch-none bg-neutral-800 hover:bg-emerald-600"
+        />
+        <div style={{ width: agentWidth, flex: "0 0 auto" }}>{agent}</div>
+      </div>
 
-        <ChatRail map={map} />
+      <div className="min-h-0 flex-1 md:hidden">
+        {mobileSurface === "workspace" && workspace}
+        {mobileSurface === "map" && mapSurface}
+        {mobileSurface === "agent" && agent}
       </div>
     </div>
   );
