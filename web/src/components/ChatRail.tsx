@@ -208,11 +208,22 @@ function toDisplayMessages(messages: UIMessage[]): ChatMessage[] {
             detail: `Category: ${String(data.category ?? "general")} · Proposal: ${String(data.proposal_id ?? "")}`,
           });
         } else if (part.type === "data-agent-error") {
-          stage = `Failed: ${String(data.code ?? "agent_failed")}`;
+          const code = String(data.code ?? "agent_failed");
+          const cancelled = code === "run_cancelled";
+          stage = cancelled ? "Cancelled" : `Failed: ${code}`;
+          for (let cursor = activity.length - 1; cursor >= 0; cursor -= 1) {
+            if (activity[cursor].status === "running") {
+              activity[cursor] = {
+                ...activity[cursor],
+                status: cancelled ? "cancelled" : "failed",
+                finishedAt: at,
+              };
+            }
+          }
           activity.push({
             id: String(data.sequence ?? `error-${index}`),
             label: stage,
-            status: "completed",
+            status: cancelled ? "cancelled" : "failed",
             startedAt: at,
             finishedAt: at,
           });
