@@ -7,6 +7,8 @@ const png = Buffer.from(
 
 async function mockGateway(page: import("@playwright/test").Page) {
   let saved = false;
+  const memories: Record<string, unknown>[] = [];
+  const proposals: Record<string, unknown>[] = [];
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -27,6 +29,58 @@ async function mockGateway(page: import("@playwright/test").Page) {
     if (path === "/api/v1/data/scenes") return route.fulfill({ json: { scenes: [] }});
     if (path === "/api/v1/agent/conversations") return route.fulfill({ json: { conversations: [] }});
     if (path === "/api/v1/agent/tools") return route.fulfill({ json: { tools: [] }});
+    if (path === "/api/v1/agent/memories" && method === "GET") return route.fulfill({ json: { memories }});
+    if (path === "/api/v1/agent/memories/memory-1" && method === "PATCH") {
+      Object.assign(memories[0] ?? {}, request.postDataJSON(), { updated_at: 2 });
+      return route.fulfill({ json: memories[0] });
+    }
+    if (path === "/api/v1/agent/memories/memory-1" && method === "DELETE") {
+      memories.splice(0, 1);
+      return route.fulfill({ json: { deleted: "memory-1" }});
+    }
+    if (path === "/api/v1/agent/memory-proposals" && method === "GET") {
+      const status = url.searchParams.get("status");
+      return route.fulfill({ json: { proposals: status ? proposals.filter((proposal) => proposal.status === status) : proposals }});
+    }
+    if (path === "/api/v1/agent/memory-proposals" && method === "POST") {
+      const body = request.postDataJSON() as {content:string;category:string;rationale?:string};
+      const proposal = { id: "proposal-1", ...body, status: "pending", source_run_id: null, source_conversation_id: null, created_at: 1, resolved_at: null };
+      proposals.push(proposal);
+      return route.fulfill({ status: 201, json: proposal });
+    }
+    if (path === "/api/v1/agent/memory-proposals/proposal-1/approve" && method === "POST") {
+      const memory = { id: "memory-1", category: proposals[0]?.category, content: proposals[0]?.content, status: "active", source_run_id: null, source_conversation_id: null, created_at: 1, updated_at: 1 };
+      memories.push(memory);
+      proposals[0].status = "approved";
+      return route.fulfill({ json: memory });
+    }
+    if (path === "/api/v1/agent/memory-proposals/proposal-1/reject" && method === "POST") {
+      proposals[0].status = "rejected";
+      return route.fulfill({ json: { proposal_id: "proposal-1", status: "rejected" }});
+    }
+    if (path === "/api/v1/agent/ui-chat" && method === "POST") {
+      const chunks = [
+        { type: "start", messageId: "run-1" },
+        { type: "start-step" },
+        { type: "data-run", data: { run_id: "run-1" } },
+        { type: "data-agent-status", data: { stage: "executing", sequence: 1, timestamp: 1 } },
+        { type: "data-tool-call", data: { name: "layer_statistics", arguments: { layer_ids: ["red-1"] }, sequence: 2, timestamp: 1 } },
+        { type: "data-tool-result", data: { name: "layer_statistics", result: JSON.stringify({ job_id: "job-1", status: "running" }), sequence: 3, timestamp: 1 } },
+        { type: "text-start", id: "text-1" },
+        { type: "text-delta", id: "text-1", delta: "The raster analysis completed." },
+        { type: "text-end", id: "text-1" },
+        { type: "finish", finishReason: "stop" },
+      ];
+      return route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream", "x-vercel-ai-ui-message-stream": "v1", "cache-control": "no-cache" },
+        body: chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") + "data: [DONE]\n\n",
+      });
+    }
+    if (path === "/api/v1/jobs/job-1") return route.fulfill({ json: {
+      job_id: "job-1", kind: "layer-statistics", status: "succeeded", progress: 1,
+      stage: "complete", error_code: null, correlation_id: "cid", created_at: 1, updated_at: 2,
+    }});
     if (path === "/api/v1/layers") return route.fulfill({ json: { layers: [
       { id: "red-1", name: "Red band", kind: "raster", source_path: "red.tif", band: "red", acquired_at: "2024-06-01", sensor: "landsat", crs: "EPSG:32639", width: 64, height: 64, dtype: "uint16", nodata: null, metadata: {}, style: {} },
       { id: "nir-1", name: "NIR band", kind: "raster", source_path: "nir.tif", band: "nir", acquired_at: "2024-06-01", sensor: "landsat", crs: "EPSG:32639", width: 64, height: 64, dtype: "uint16", nodata: null, metadata: {}, style: {} },
@@ -118,4 +172,32 @@ test("workspace and agent panels collapse and restore their default layout", asy
   await page.getByRole("button", { name: "Reset layout" }).click();
   await expect(page.getByRole("button", { name: "Hide Workspace" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Hide Agent" })).toBeVisible();
+});
+
+
+test("Teach Agent requires approval before activating Memory", async ({ page }) => {
+  await mockGateway(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Teach" }).click();
+  await page.getByPlaceholder("e.g. Prefer Sentinel-2 imagery when cloud cover is below 20%.").fill("Prefer field-relative phenology stages.");
+  await page.getByPlaceholder("preference").fill("workflow");
+  await page.getByRole("button", { name: "Create proposal" }).click();
+  await expect(page.getByText("Pending approval")).toBeVisible();
+  await expect(page.getByText("Prefer field-relative phenology stages.").first()).toBeVisible();
+  await page.getByRole("button", { name: "Approve Memory" }).click();
+  await expect(page.getByText("Approved Memory")).toBeVisible();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.locator("textarea").last().fill("Prefer phenology-stage normalized comparisons.");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Prefer phenology-stage normalized comparisons.")).toBeVisible();
+});
+
+test("Agent timeline displays durable child-job progress and elapsed time", async ({ page }) => {
+  await mockGateway(page);
+  await page.goto("/");
+  await page.getByPlaceholder("Ask the agent…").fill("Calculate raster statistics.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("The raster analysis completed.")).toBeVisible();
+  await expect(page.getByText(/Activity timeline/)).toBeVisible();
+  await expect(page.getByText("100% · complete")).toBeVisible();
 });
