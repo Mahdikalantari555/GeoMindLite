@@ -25,6 +25,11 @@ The application SHALL initialize a persistent Default Project on first launch wh
 - **WHEN** GEOMINDLITE_PROJECT is unset and GEOMINDLITE_WORKSPACE points to an existing Project
 - **THEN** the gateway opens that Project without moving, replacing or deleting its data
 
+#### Scenario: Optional additional Project
+
+- **WHEN** the user explicitly creates another Project
+- **THEN** the gateway activates it without deleting the previous Project; the user can continue using the Default Project without creating any additional Project
+
 ### Requirement: Balanced Project layout
 
 The application SHALL provide a persistent map alongside a navigable Project panel and GeoAI Agent panel. Panels SHALL support collapse/expand and resizing on wide screens, and SHALL adapt to drawer/tab navigation on narrow screens.
