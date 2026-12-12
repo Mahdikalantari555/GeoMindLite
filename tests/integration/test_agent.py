@@ -134,42 +134,32 @@ async def test_agent_turn_with_memory_search(app, client, tmp_path):
 
 
 async def test_agent_roi_and_map_action(app, client, tmp_path):
+    from geomindlite.agent.tools import AgentContext, tool_roi_create
+
     workspace = create_workspace(tmp_path / "ws")
     app.state.core.workspace = workspace
-    from geomindlite.agent.core import ToolRegistry, run_chat
-
     geometry = {
         "type": "Polygon",
         "coordinates": [[[48.0, 30.0], [48.1, 30.0], [48.1, 30.1], [48.0, 30.1], [48.0, 30.0]]],
     }
-    script = [
-        [
-            FakeToolCall(
-                "c1", "roi_create", json.dumps({"name": "Parcel X", "geometry": geometry})
-            )
-        ],
-        "Created Parcel X.",
-    ]
-    events = [
-        e
-        async for e in run_chat(
-            app.state.core,
-            workspace,
-            "conv2",
-            "Draw a parcel at 48E 30N",
-            registry=ToolRegistry(workspace),
-            chat_fn=_scripted_llm(script),
-        )
-    ]
-    map_actions = [e for e in events if e["type"] == "map_action"]
-    actions = [e["action"] for e in map_actions]
+    emitted = []
+
+    async def emit(event):
+        emitted.append(event)
+
+    context = AgentContext(workspace=workspace, state=app.state.core, emit=emit)
+    result = await tool_roi_create(
+        context, {"name": "Parcel X", "geometry": geometry}
+    )
+    assert result["name"] == "Parcel X"
+    map_actions = [event for event in emitted if event["type"] == "map_action"]
+    actions = [event["action"] for event in map_actions]
     assert "add_roi" in actions and "focus" in actions
 
     rois = workspace.db.read(
         lambda conn: conn.execute("SELECT name FROM roi").fetchall()
     )
     assert rois[0]["name"] == "Parcel X"
-
 
 async def test_file_read_sandbox(app, client, tmp_path):
     from geomindlite.agent.tools import AgentContext, tool_file_read

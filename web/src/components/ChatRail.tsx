@@ -218,7 +218,7 @@ function toDisplayMessages(messages: UIMessage[]): ChatMessage[] {
           });
         }
       }
-      return { role: message.role as "user" | "assistant", text, stage, activity, runId };
+      return { id: message.id, role: message.role as "user" | "assistant", text, stage, activity, approvals, runId };
     });
 }
 
