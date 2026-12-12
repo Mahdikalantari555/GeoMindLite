@@ -108,7 +108,7 @@ export function ChatRail(props: { map: MapHandle | null }) {
   }
 
   return (
-    <aside className="flex h-full w-96 flex-col border-s border-neutral-800 bg-neutral-900/40">
+    <aside className="flex h-full w-full flex-col border-s border-neutral-800 bg-neutral-900/40">
       <div className="flex items-center gap-2 border-b border-neutral-800 px-3 py-2">
         <span className="text-sm font-medium">Agent</span>
         {busy && <Spinner />}
