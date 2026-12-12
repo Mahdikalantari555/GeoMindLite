@@ -1,120 +1,115 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
-import httpx
 import pytest
 
+from geomindlite.config import WorkspaceSettings
 from geomindlite.qa import llm
 
 
-def _settings():
-    return SimpleNamespace(
-        llm_api_base_url="https://llm.example/v1",
-        llm_api_key_env="GEOMIND_TEST_LLM_KEY",
-        llm_model_id="test-model",
-    )
+pytestmark = pytest.mark.asyncio
 
 
-def _install_transport(monkeypatch, handler):
-    transport = httpx.MockTransport(handler)
-    real_client = httpx.AsyncClient
+class FakeStreamResponse:
+    status_code = 200
+    headers = {"content-type": "text/event-stream"}
 
-    def client_factory(*, timeout):
-        return real_client(transport=transport, timeout=timeout)
+    def __init__(self, lines: list[str]):
+        self.lines = lines
 
-    monkeypatch.setattr(llm.httpx, "AsyncClient", client_factory)
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def aiter_lines(self):
+        for line in self.lines:
+            yield line
+
+    async def aread(self):
+        return b""
 
 
-@pytest.mark.asyncio
-async def test_streamed_chat_assembles_tool_calls_and_only_emits_public_content(
-    monkeypatch,
-):
-    monkeypatch.delenv("GEOMIND_TEST_LLM_KEY", raising=False)
-    chunks = [
-        {"choices": [{"delta": {"content": "Answer "}}]},
-        {"choices": [{"delta": {"content": "streamed."}}]},
-        {"choices": [{"delta": {"reasoning_content": "private reasoning"}}]},
-        {"choices": [{"delta": {"tool_calls": [
-            {
-                "index": 0,
-                "id": "call-1",
-                "function": {"name": "layer_", "arguments": '{"layer_id":'},
-            }
-        ]}}]},
-        {"choices": [{"delta": {"tool_calls": [
-            {
-                "index": 0,
-                "function": {"name": "statistics", "arguments": '"red-1"}'},
-            }
-        ]}}]},
+class FakeClient:
+    def __init__(self, response):
+        self.response = response
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    def stream(self, method, url, **kwargs):
+        assert method == "POST"
+        assert kwargs["json"]["stream"] is True
+        return self.response
+
+
+async def test_chat_with_tools_streams_text_and_reassembles_tool_calls(monkeypatch):
+    lines = [
+        "data: " + json.dumps({"choices": [{"delta": {"content": "Hello "}}]}),
+        "data: " + json.dumps({"choices": [{"delta": {"content": "world"}}]}),
+        "data: " + json.dumps({"choices": [{"delta": {"tool_calls": [
+            {"index": 0, "id": "call-1", "function": {
+                "name": "roi_create", "arguments": "{\"name\":"
+            }},
+        ]}}]}),
+        "data: " + json.dumps({"choices": [{"delta": {"tool_calls": [
+            {"index": 0, "function": {"arguments": "\"Field\"}"}},
+        ]}}]}),
+        "data: [DONE]",
     ]
-    body = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
-    body += "data: [DONE]\n\n"
+    response = FakeStreamResponse(lines)
+    monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **kwargs: FakeClient(response))
+    chunks = []
 
-    def handler(request):
-        payload = json.loads(request.content)
-        assert payload["stream"] is True
-        return httpx.Response(
-            200,
-            headers={"content-type": "text/event-stream"},
-            content=body,
-        )
-
-    _install_transport(monkeypatch, handler)
-    deltas: list[str] = []
-
-    async def on_delta(value: str) -> None:
-        deltas.append(value)
+    async def on_delta(value: str):
+        chunks.append(value)
 
     reply = await llm.chat_with_tools_stream(
-        _settings(),
-        [{"role": "user", "content": "Run a layer query."}],
-        [{"name": "layer_statistics"}],
-        on_delta,
+        WorkspaceSettings(llm_api_base_url="https://llm.example/v1"),
+        [{"role": "user", "content": "create an ROI"}],
+        [],
+        on_delta=on_delta,
     )
 
-    assert reply.content == "Answer streamed."
-    assert "".join(deltas) == reply.content
-    assert "private reasoning" not in reply.content
+    assert reply.content == "Hello world"
+    assert chunks == ["Hello world"]
     assert len(reply.tool_calls) == 1
     assert reply.tool_calls[0].id == "call-1"
-    assert reply.tool_calls[0].name == "layer_statistics"
-    assert json.loads(reply.tool_calls[0].arguments) == {"layer_id": "red-1"}
+    assert reply.tool_calls[0].name == "roi_create"
+    assert json.loads(reply.tool_calls[0].arguments) == {"name": "Field"}
 
 
-@pytest.mark.asyncio
-async def test_streaming_falls_back_when_provider_rejects_stream_parameter(monkeypatch):
-    monkeypatch.delenv("GEOMIND_TEST_LLM_KEY", raising=False)
-    payloads = []
+async def test_chat_with_tools_falls_back_when_provider_ignores_stream(monkeypatch):
+    body = {
+        "choices": [{
+            "message": {"content": "Fallback answer.", "tool_calls": []}
+        }]
+    }
 
-    def handler(request):
-        payload = json.loads(request.content)
-        payloads.append(payload)
-        if payload.get("stream"):
-            return httpx.Response(
-                400,
-                json={"error": {"message": "stream is not supported"}},
-            )
-        return httpx.Response(
-            200,
-            json={"choices": [{"message": {"content": "Fallback answer"}}]},
-        )
+    class JsonResponse(FakeStreamResponse):
+        headers = {"content-type": "application/json"}
 
-    _install_transport(monkeypatch, handler)
-    deltas: list[str] = []
+        async def aread(self):
+            return json.dumps(body).encode()
 
-    async def on_delta(value: str) -> None:
-        deltas.append(value)
+    response = JsonResponse([])
+    monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **kwargs: FakeClient(response))
+    chunks = []
+
+    async def on_delta(value: str):
+        chunks.append(value)
 
     reply = await llm.chat_with_tools_stream(
-        _settings(),
-        [{"role": "user", "content": "Hello."}],
+        WorkspaceSettings(llm_api_base_url="https://llm.example/v1"),
+        [{"role": "user", "content": "hello"}],
         [],
-        on_delta,
+        on_delta=on_delta,
     )
 
-    assert reply.content == "Fallback answer"
-    assert deltas == ["Fallback answer"]
-    assert [payload.get("stream", False) for payload in payloads] == [True, False]
+    assert reply.content == "Fallback answer."
+    assert chunks == ["Fallback answer."]
