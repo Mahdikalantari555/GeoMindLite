@@ -1,6 +1,16 @@
 export interface Health {
   ok: boolean;
   version: string;
+  project?: {
+    configured: boolean;
+    name?: string;
+    is_default?: boolean;
+    path?: string;
+    schema_version?: number;
+    fts_ready?: boolean;
+    vector_ready?: boolean;
+  };
+  /** Legacy response alias retained while older clients migrate. */
   workspace: {
     configured: boolean;
     path?: string;
