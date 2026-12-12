@@ -272,14 +272,17 @@ async def create_memory_proposal(body: MemoryProposalBody, request: Request):
         if body.conversation_id and conn.execute(
             "SELECT 1 FROM conversation WHERE id=?", (body.conversation_id,)
         ).fetchone() is None:
-            raise GeoLiteError("conversation_not_found", "Conversation was not found.", http_status=404)
+            raise GeoLiteError(
+                "conversation_not_found", "Conversation was not found.", http_status=404
+            )
         if body.source_run_id and conn.execute(
             "SELECT 1 FROM agent_run WHERE run_id=?", (body.source_run_id,)
         ).fetchone() is None:
             raise GeoLiteError("run_not_found", "Agent run was not found.", http_status=404)
         conn.execute(
             "INSERT INTO memory_proposal "
-            "(id,category,content,rationale,status,source_run_id,source_conversation_id,created_at) "
+            "(id,category,content,rationale,status,source_run_id,"
+            "source_conversation_id,created_at) "
             "VALUES (?,?,?,?,'pending',?,?,?)",
             (
                 proposal_id, category, content, body.rationale.strip(),
@@ -304,12 +307,17 @@ async def approve_memory_proposal(proposal_id: str, request: Request):
             "SELECT * FROM memory_proposal WHERE id=?", (proposal_id,)
         ).fetchone()
         if proposal is None:
-            raise GeoLiteError("proposal_not_found", "Memory proposal was not found.", http_status=404)
+            raise GeoLiteError(
+                "proposal_not_found", "Memory proposal was not found.", http_status=404
+            )
         if proposal["status"] != "pending":
-            raise GeoLiteError("proposal_resolved", "Memory proposal is already resolved.", http_status=409)
+            raise GeoLiteError(
+                "proposal_resolved", "Memory proposal is already resolved.", http_status=409
+            )
         conn.execute(
             "INSERT INTO memory_item "
-            "(id,category,content,status,source_run_id,source_conversation_id,created_at,updated_at) "
+            "(id,category,content,status,source_run_id,source_conversation_id,"
+            "created_at,updated_at) "
             "VALUES (?,?,?,'active',?,?,?,?)",
             (
                 memory_id, proposal["category"], proposal["content"],

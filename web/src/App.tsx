@@ -94,6 +94,7 @@ function Shell() {
         {tab === "layers" && <LayersView map={map} />}
         {tab === "knowledge" && <KnowledgeView />}
         {tab === "analysis" && <AnalysisView />}
+        {tab === "teach" && <TeachView />}
         {tab === "skills" && <SkillsView />}
         {tab === "jobs" && <JobsView />}
         {tab === "settings" && <SettingsView />}

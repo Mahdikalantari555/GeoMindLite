@@ -106,7 +106,8 @@ async def tool_memory_propose(ctx: AgentContext, args: dict) -> Any:
     def persist(conn) -> None:
         conn.execute(
             "INSERT INTO memory_proposal "
-            "(id,category,content,rationale,status,source_run_id,source_conversation_id,created_at) "
+            "(id,category,content,rationale,status,source_run_id,"
+            "source_conversation_id,created_at) "
             "VALUES (?,?,?,?,'pending',?,?,?)",
             (proposal_id, category.strip(), content.strip(), rationale.strip(),
              ctx.run_id, ctx.conversation_id, created_at),
