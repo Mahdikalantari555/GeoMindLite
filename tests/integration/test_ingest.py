@@ -127,12 +127,12 @@ async def test_ingest_via_api_job_flow(app, client, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_ingest_without_workspace_conflict(app, client, tmp_path):
-    resp = await client.post(
-        "/api/v1/ingest", json={"path": str(tmp_path / "x.md")}
-    )
-    assert resp.status_code == 409
-    assert resp.json()["error"]["code"] == "workspace_not_configured"
+async def test_ingest_is_available_without_manual_project_setup(app, client):
+    health = (await client.get("/health")).json()
+    assert health["project"]["configured"] is True
+    assets = await client.get("/api/v1/assets")
+    assert assets.status_code == 200
+    assert assets.json()["assets"] == []
 
 
 @pytest.mark.asyncio
