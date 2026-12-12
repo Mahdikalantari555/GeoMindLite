@@ -316,10 +316,12 @@ class JobRegistry:
         self._bus.publish(job.event())
 
     def _evict_locked(self) -> None:
-        for job_id, job in self._jobs.items():
-            if job.is_terminal:
-                del self._jobs[job_id]
-                return
+        oldest_terminal = next(
+            (job_id for job_id, job in self._jobs.items() if job.is_terminal),
+            None,
+        )
+        if oldest_terminal is not None:
+            self._jobs.pop(oldest_terminal, None)
 
     def get(self, job_id: str, *, include_result: bool = True) -> dict[str, Any] | None:
         with self._lock:
