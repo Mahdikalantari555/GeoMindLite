@@ -1,19 +1,22 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, streamAgentRunEvents } from "../lib/api";
+import { api, streamAgentRunEvents, streamEvents } from "../lib/api";
 import { useStore } from "../lib/store";
 import { Badge, Button, Spinner } from "./ui";
 import type { MapHandle } from "./MapCanvas";
-import type { AgentEvent } from "../lib/types";
+import type { AgentEvent, Job } from "../lib/types";
 
 interface ActivityItem {
   id: string;
   label: string;
-  status: "running" | "completed";
+  status: "running" | "completed" | "failed" | "cancelled";
   startedAt: number;
   finishedAt?: number;
   detail?: string;
+  jobId?: string;
+  progress?: number;
+  stage?: string;
 }
 
 interface ChatMessage {
@@ -27,6 +30,33 @@ interface ChatMessage {
 interface DataPart {
   type: string;
   data?: Record<string, unknown>;
+}
+
+function parseJobResult(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== "string") return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function jobProgressPart(job: Job): UIMessage["parts"][number] {
+  return {
+    type: "data-tool-progress",
+    data: {
+      job_id: job.job_id,
+      kind: job.kind,
+      status: job.status,
+      progress: job.progress,
+      stage: job.stage,
+      timestamp: Date.now() / 1000,
+      error_code: job.error_code,
+    },
+  } as UIMessage["parts"][number];
 }
 
 function toDisplayMessages(messages: UIMessage[]): ChatMessage[] {
@@ -80,16 +110,54 @@ function toDisplayMessages(messages: UIMessage[]): ChatMessage[] {
             }
           }
           const detail = typeof data.result === "string" ? data.result.slice(0, 240) : undefined;
-          if (target >= 0) {
-            activity[target] = { ...activity[target], status: "completed", finishedAt: at, detail };
+          const resultPayload = parseJobResult(data.result);
+          const jobId = typeof resultPayload?.job_id === "string" ? resultPayload.job_id : undefined;
+          const jobStatus = typeof resultPayload?.status === "string" ? resultPayload.status : undefined;
+          const terminal = jobStatus === "succeeded" || jobStatus === "failed" || jobStatus === "cancelled";
+          const existingJob = jobId ? activity.findIndex((item) => item.jobId === jobId) : -1;
+          const targetIndex = existingJob >= 0 ? existingJob : target;
+          if (targetIndex >= 0) {
+            activity[targetIndex] = {
+              ...activity[targetIndex],
+              status: jobId && !terminal ? "running" : jobStatus === "failed" ? "failed" : jobStatus === "cancelled" ? "cancelled" : "completed",
+              finishedAt: jobId && !terminal ? undefined : at,
+              detail,
+              jobId,
+            };
           } else {
             activity.push({
               id: String(data.sequence ?? `result-${index}`),
               label: name,
-              status: "completed",
+              status: jobId && !terminal ? "running" : jobStatus === "failed" ? "failed" : jobStatus === "cancelled" ? "cancelled" : "completed",
               startedAt: at,
-              finishedAt: at,
+              finishedAt: jobId && !terminal ? undefined : at,
               detail,
+              jobId,
+            });
+          }
+        } else if (part.type === "data-tool-progress") {
+          const jobId = typeof data.job_id === "string" ? data.job_id : "";
+          if (!jobId) continue;
+          const jobStatus = String(data.status ?? "running");
+          const terminal = jobStatus === "succeeded" || jobStatus === "failed" || jobStatus === "cancelled";
+          const progress = typeof data.progress === "number" ? Math.max(0, Math.min(1, data.progress)) : undefined;
+          const target = activity.findIndex((item) => item.jobId === jobId);
+          const patch = {
+            status: jobStatus === "failed" ? "failed" as const : jobStatus === "cancelled" ? "cancelled" as const : terminal ? "completed" as const : "running" as const,
+            progress,
+            stage: typeof data.stage === "string" ? data.stage : undefined,
+            finishedAt: terminal ? at : undefined,
+            detail: typeof data.error_code === "string" ? `Error: ${data.error_code}` : undefined,
+          };
+          if (target >= 0) {
+            activity[target] = { ...activity[target], ...patch };
+          } else {
+            activity.push({
+              id: `job-${jobId}`,
+              label: String(data.kind ?? "Background job"),
+              startedAt: at,
+              jobId,
+              ...patch,
             });
           }
         } else if (part.type === "data-memory-proposal") {
@@ -136,6 +204,8 @@ export function ChatRail(props: { map: MapHandle | null }) {
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [stopError, setStopError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [clock, setClock] = useState(Date.now());
+  const lookedUpJobs = useRef(new Set<string>());
   const conversationIdRef = useRef(state.activeConversationId);
   conversationIdRef.current = state.activeConversationId;
 
@@ -181,6 +251,84 @@ export function ChatRail(props: { map: MapHandle | null }) {
 
   const busy = status === "submitted" || status === "streaming" || restoring;
   const messages = useMemo(() => toDisplayMessages(sdkMessages), [sdkMessages]);
+
+  useEffect(() => {
+    if (!messages.some((message) => message.activity.some((item) => item.status === "running"))) return;
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [messages]);
+
+  useEffect(() => {
+    let disposed = false;
+    let retry: number | undefined;
+    const controller = new AbortController();
+    async function connect() {
+      try {
+        await streamEvents((raw) => {
+          const event = raw as {type?:string;job_id?:string;kind?:string;status?:string;progress?:number;stage?:string;error_code?:string};
+          if (event.type !== "job" || typeof event.job_id !== "string") return;
+          const data = { ...event, timestamp: Date.now() / 1000 };
+          setMessages((previous) => previous.map((message) => {
+            if (message.role !== "assistant") return message;
+            const hasJob = message.parts.some((part) => {
+              if (part.type === "data-tool-progress") {
+                return (part as {data?:{job_id?:string}}).data?.job_id === event.job_id;
+              }
+              if (part.type === "data-tool-result") {
+                return parseJobResult((part as {data?:{result?:unknown}}).data?.result)?.job_id === event.job_id;
+              }
+              return false;
+            });
+            if (!hasJob) return message;
+            const parts = [...message.parts];
+            const index = parts.findIndex((part) =>
+              part.type === "data-tool-progress"
+              && (part as {data?:{job_id?:string}}).data?.job_id === event.job_id
+            );
+            const progressPart = { type: "data-tool-progress", data };
+            if (index >= 0) parts[index] = progressPart as UIMessage["parts"][number];
+            else parts.push(progressPart as UIMessage["parts"][number]);
+            return { ...message, parts };
+          }));
+        }, controller.signal);
+      } catch {
+        // Reconnect while the Agent panel remains mounted.
+      }
+      if (!disposed) retry = window.setTimeout(() => void connect(), 1200);
+    }
+    void connect();
+    return () => {
+      disposed = true;
+      controller.abort();
+      if (retry !== undefined) window.clearTimeout(retry);
+    };
+  }, [setMessages]);
+
+  useEffect(() => {
+    for (const message of sdkMessages) {
+      if (message.role !== "assistant") continue;
+      for (const part of message.parts) {
+        if (part.type !== "data-tool-result") continue;
+        const jobId = parseJobResult((part as {data?:{result?:unknown}}).data?.result)?.job_id;
+        if (typeof jobId !== "string" || lookedUpJobs.current.has(jobId)) continue;
+        lookedUpJobs.current.add(jobId);
+        void api.getJob(jobId).then((job) => {
+          const progressPart = jobProgressPart(job);
+          setMessages((previous) => previous.map((item) => {
+            if (item.id !== message.id || item.role !== "assistant") return item;
+            const parts = [...item.parts];
+            const index = parts.findIndex((candidate) =>
+              candidate.type === "data-tool-progress"
+              && (candidate as {data?:{job_id?:string}}).data?.job_id === jobId
+            );
+            if (index >= 0) parts[index] = progressPart;
+            else parts.push(progressPart);
+            return { ...item, parts };
+          }));
+        }).catch(() => undefined);
+      }
+    }
+  }, [sdkMessages, setMessages]);
 
   useEffect(() => {
     dispatch({ type: "chat-busy", busy });
@@ -356,17 +504,25 @@ export function ChatRail(props: { map: MapHandle | null }) {
                     <ol className="mt-2 space-y-2 border-s border-neutral-700 ps-3">
                       {message.activity.map((item) => (
                         <li key={item.id} className="relative text-[11px]">
-                          <span className={`absolute -start-[17px] top-1 h-1.5 w-1.5 rounded-full ${item.status === "running" ? "bg-amber-400" : "bg-emerald-500"}`} />
+                          <span className={`absolute -start-[17px] top-1 h-1.5 w-1.5 rounded-full ${item.status === "running" ? "bg-amber-400" : item.status === "failed" ? "bg-red-500" : item.status === "cancelled" ? "bg-neutral-500" : "bg-emerald-500"}`} />
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-neutral-300">{item.label}</span>
                             <span className="shrink-0 text-neutral-500">
-                              {item.status === "running"
-                                ? "In progress"
-                                : item.finishedAt != null
-                                  ? `${Math.max(0, (item.finishedAt - item.startedAt) / 1000).toFixed(1)}s`
-                                  : "Recorded"}
+                              {item.status === "running" || item.finishedAt == null
+                                ? `${Math.max(0, (clock - item.startedAt) / 1000).toFixed(1)}s`
+                                : `${Math.max(0, (item.finishedAt - item.startedAt) / 1000).toFixed(1)}s`}
                             </span>
                           </div>
+                          {item.progress !== undefined && (
+                            <div className="mt-1">
+                              <div className="h-1 overflow-hidden rounded bg-neutral-800">
+                                <div className="h-full bg-emerald-500 transition-[width]" style={{ width: `${Math.round(item.progress * 100)}%` }} />
+                              </div>
+                              <p className="mt-1 text-[10px] text-neutral-500">
+                                {Math.round(item.progress * 100)}%{item.stage ? ` · ${item.stage}` : ""}
+                              </p>
+                            </div>
+                          )}
                           {item.detail && <p className="mt-1 whitespace-pre-wrap break-words text-neutral-500">{item.detail}</p>}
                         </li>
                       ))}
