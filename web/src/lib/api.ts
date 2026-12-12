@@ -123,6 +123,8 @@ export const api = {
     }),
 
   getJob: (jobId: string) => request<Job>(`/api/v1/jobs/${jobId}`),
+  cancelAgentRun: (runId: string) => request<{run_id:string;status:string;error_code:string|null}>(`/api/v1/agent/runs/${encodeURIComponent(runId)}/cancel`,{method:"POST"}),
+  listAgentRuns: (limit=50) => request<{runs:AgentRun[]}>(`/api/v1/agent/runs?limit=${limit}`),
   listLayers: () => request<{ layers: Layer[] }>("/api/v1/layers").then(r => r.layers),
   layerStatistics: (layer_ids: string[], roi_id?: string) => request<{job_id:string}>("/api/v1/analysis/statistics",{method:"POST",body:JSON.stringify({layer_ids,roi_id:roi_id||null})}),
   layerTimeSeries: (layer_ids: string[], target: {point?:[number,number];roi_id?:string}) => request<{job_id:string}>("/api/v1/analysis/time-series",{method:"POST",body:JSON.stringify({layer_ids,...target})}),
@@ -220,6 +222,7 @@ export function setToken(value: string | null) {
 // --- type imports are type-only to keep the client tree-shakeable ---
 import type {
   AnswerReply,
+  AgentRun,
   Layer,
   SkillDefinition,
   SkillRun,

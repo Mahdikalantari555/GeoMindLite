@@ -20,12 +20,15 @@ interface ChatMessage {
   activity?: ActivityItem[];
   startedAt?: number;
   finishedAt?: number;
+  runId?: string;
 }
 
 export function ChatRail(props: { map: MapHandle | null }) {
   const { state, dispatch, refresh } = useStore();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [stopError, setStopError] = useState<string | null>(null);
   const inputRef = useRef(input);
   inputRef.current = input;
   const busy = state.chatBusy;
@@ -62,7 +65,11 @@ export function ChatRail(props: { map: MapHandle | null }) {
     };
 
     const handleEvent = (raw: unknown) => {
-      const event = raw as import("../lib/types").AgentEvent;
+      const event = raw as import("../lib/types").AgentEvent & {run_id?:string;sequence?:number};
+      if (event.run_id) {
+        setActiveRunId(event.run_id);
+        updateRun((run) => ({ ...run, runId: event.run_id }));
+      }
       switch (event.type) {
         case "status": {
           updateRun((run) => ({
@@ -184,6 +191,17 @@ export function ChatRail(props: { map: MapHandle | null }) {
       setMessages((prev) => [...prev, { role: "error", text: code }]);
     } finally {
       dispatch({ type: "chat-busy", busy: false });
+      setActiveRunId(null);
+    }
+  }
+
+  async function stopRun() {
+    if (!activeRunId) return;
+    setStopError(null);
+    try {
+      await api.cancelAgentRun(activeRunId);
+    } catch (error) {
+      setStopError((error as { message?: string }).message ?? "Unable to stop this run.");
     }
   }
 
@@ -209,6 +227,7 @@ export function ChatRail(props: { map: MapHandle | null }) {
       <div className="flex items-center gap-2 border-b border-neutral-800 px-3 py-2">
         <span className="text-sm font-medium">Agent</span>
         {busy && <Spinner />}
+        {busy && <Button variant="danger" className="ms-auto px-2 py-1 text-xs" disabled={!activeRunId} onClick={() => void stopRun()}>Stop</Button>
         <div className="ms-auto flex gap-1 overflow-x-auto">
           {state.conversations.slice(0, 5).map((conv) => (
             <button
@@ -286,6 +305,7 @@ export function ChatRail(props: { map: MapHandle | null }) {
         ))}
       </div>
 
+      {stopError && <p role="alert" className="px-3 pb-2 text-xs text-red-400">{stopError}</p>}
       <div className="flex gap-2 border-t border-neutral-800 p-3">
         <input
           value={input}
