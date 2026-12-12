@@ -126,8 +126,13 @@ class JobRegistry:
         with self._lock:
             self._jobs = restored
 
-    async def submit(self, kind: str, fn: Callable[[JobHandle], Awaitable[Any]]) -> str:
-        job = Job(job_id=uuid.uuid4().hex[:16], kind=kind)
+    async def submit(
+        self, kind: str, fn: Callable[[JobHandle], Awaitable[Any]], *, job_id: str | None = None
+    ) -> str:
+        job = Job(job_id=job_id or uuid.uuid4().hex[:16], kind=kind)
+        with self._lock:
+            if job.job_id in self._jobs:
+                raise GeoLiteError("job_conflict", "Job ID already exists.", http_status=409)
         with self._lock:
             self._evict_locked()
             self._jobs[job.job_id] = job
@@ -226,6 +231,19 @@ class JobRegistry:
         with self._lock:
             jobs = list(self._jobs.values())
         return [job.public(include_result=False) for job in jobs]
+
+    async def cancel(self, job_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            task = job.task if job is not None else None
+            terminal = job.is_terminal if job is not None else True
+        if job is None:
+            return None
+        if terminal or task is None:
+            return job.public(include_result=True)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return self.get(job_id)
 
     async def shutdown(self, timeout: float = 5.0) -> None:
         with self._lock:
