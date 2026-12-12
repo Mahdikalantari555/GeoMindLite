@@ -141,7 +141,9 @@ async def test_registry_evicts_oldest_terminal_only(app):
     extra_id = await registry.submit("t", instant, job_id="extra-job")  # force one eviction
 
     assert registry.get(done_ids[0]) is None, "oldest terminal evicted"
-    assert registry.get(done_ids[1]) is not None, f"jobs after eviction: {registry.snapshot()}; IDs: {done_ids}"
+    assert registry.get(done_ids[1]) is not None, (
+        f"jobs after eviction: {registry.snapshot()}; IDs: {done_ids}"
+    )
     assert registry.get(running_id) is not None, "running never evicted"
     assert registry.get(extra_id) is not None
 
