@@ -35,8 +35,8 @@
 
 ## 4. Workspace and GIS UX
 - [x] 4.1 Add responsive Workspace/Map/Agent surfaces with resizable/collapsible panels and persisted layout preferences.
-- [x] 4.2 Add Layer Manager visibility/order, rename, remove, zoom-to, metadata and persistent raster opacity/palette styling.
-- [ ] 4.3 Extend current single-band raster style support to RGB-band assignment and vector symbology only after backend style contracts support them.
+- [x] 4.2 Add Layer Manager visibility/order, rename, remove, zoom-to, metadata and persistent raster opacity/palette/stretch controls.
+- [x] 4.3 Expose the existing RGB raster renderer with validated distinct source-band assignment; vector symbology remains unsupported by the raster-only layer model.
 - [x] 4.4 Add selectable AOI, sensor/date/filter controls, result preview and effective-query review. Cloud-cover filtering is explicitly client-side.
 - [x] 4.5 Keep document ingest/search/Q&A in Knowledge/Library, separate from Teach Agent.
 
