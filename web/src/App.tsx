@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MapCanvas, type MapHandle } from "./components/MapCanvas";
 import { ChatRail } from "./components/ChatRail";
 import { Topbar } from "./components/Topbar";
@@ -14,6 +14,39 @@ import { StoreProvider, useStore } from "./lib/store";
 import { cx } from "./components/ui";
 
 type Tab = "acquire" | "layers" | "knowledge" | "analysis" | "teach" | "skills" | "jobs" | "settings";
+type WorkspaceLayout = {
+  workspaceWidth: number;
+  agentWidth: number;
+  workspaceCollapsed: boolean;
+  agentCollapsed: boolean;
+};
+
+const DEFAULT_LAYOUT: WorkspaceLayout = {
+  workspaceWidth: 320,
+  agentWidth: 384,
+  workspaceCollapsed: false,
+  agentCollapsed: false,
+};
+
+const LAYOUT_STORAGE_KEY = "geomindlite.workspace-layout.v1";
+
+function readWorkspaceLayout(): WorkspaceLayout {
+  if (typeof window === "undefined") return DEFAULT_LAYOUT;
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (!raw) return DEFAULT_LAYOUT;
+    const value = JSON.parse(raw) as Partial<WorkspaceLayout>;
+    return {
+      workspaceWidth: Math.max(248, Math.min(520, Number(value.workspaceWidth) || 320)),
+      agentWidth: Math.max(300, Math.min(560, Number(value.agentWidth) || 384)),
+      workspaceCollapsed: value.workspaceCollapsed === true,
+      agentCollapsed: value.agentCollapsed === true,
+    };
+  } catch {
+    return DEFAULT_LAYOUT;
+  }
+}
+
 type Surface = "workspace" | "map" | "agent";
 type DragState = { side: "workspace" | "agent"; startX: number; startWidth: number };
 
@@ -21,11 +54,22 @@ function Shell() {
   const [tab, setTab] = useState<Tab>("acquire");
   const [map, setMap] = useState<MapHandle | null>(null);
   const [mobileSurface, setMobileSurface] = useState<Surface>("map");
-  const [workspaceWidth, setWorkspaceWidth] = useState(320);
-  const [agentWidth, setAgentWidth] = useState(384);
-  const [workspaceCollapsed, setWorkspaceCollapsed] = useState(false);
-  const [agentCollapsed, setAgentCollapsed] = useState(false);
+  const [initialLayout] = useState(readWorkspaceLayout);
+  const [workspaceWidth, setWorkspaceWidth] = useState(initialLayout.workspaceWidth);
+  const [agentWidth, setAgentWidth] = useState(initialLayout.agentWidth);
+  const [workspaceCollapsed, setWorkspaceCollapsed] = useState(initialLayout.workspaceCollapsed);
+  const [agentCollapsed, setAgentCollapsed] = useState(initialLayout.agentCollapsed);
   const drag = useRef<DragState | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({
+        workspaceWidth, agentWidth, workspaceCollapsed, agentCollapsed,
+      }));
+    } catch {
+      // The workspace remains usable when browser storage is unavailable.
+    }
+  }, [workspaceWidth, agentWidth, workspaceCollapsed, agentCollapsed]);
   const { state, dispatch } = useStore();
   const drawStateRef = useRef(state.drawPoints);
   drawStateRef.current = state.drawPoints;
