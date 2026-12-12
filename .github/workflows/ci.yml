@@ -1,0 +1,251 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Python tests and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            uv.lock
+            pyproject.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: uv sync --group dev
+      - name: Ruff
+        run: uv run ruff check src tests
+      - name: Pytest
+        run: uv run pytest
+
+  frontend:
+    name: Web typecheck, tests and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1"
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: TypeScript
+        run: bun run check
+      - name: Vitest
+        run: bun run test
+      - name: Production build
+        run: bun run build
+
+  e2e:
+    name: Browser E2E (Playwright)
+    # Playwright 1.55 browser binaries do not support Ubuntu 26.04 yet.
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1"
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+      - name: Install pinned Playwright runner
+        run: npm install --no-save --no-package-lock @playwright/test@1.55.0
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run browser tests
+        run: npx playwright test
+      - name: Upload browser test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: geomindlite-playwright-report
+          path: |
+            web/playwright-report
+            web/test-results
+          if-no-files-found: ignore
+
+  desktop:
+    # Deferred by project decision (2026-12-12): keep desktop sources, but do not
+    # run or gate the web delivery on Tauri/AppImage packaging until desktop work resumes.
+    if: ${{ false }}
+    name: Desktop sidecar and Tauri compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install Tauri Linux prerequisites
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -y -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-" -o APT::Get::List-Cleanup="0" -o Acquire::Retries=3 -o Acquire::http::Timeout=30
+          sudo apt-get install -y --no-install-recommends build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev patchelf libwebkit2gtk-4.1-dev libfuse2t64 squashfs-tools
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            uv.lock
+            pyproject.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: uv sync --group dev
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1"
+      - name: Build React assets
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Build PyInstaller sidecar
+        run: bash scripts/build-sidecar.sh
+      - name: Smoke-test packaged sidecar
+        env:
+          GEOMINDLITE_SIDECAR_BINARY: dist/sidecar/geomindlite-sidecar/geomindlite-sidecar
+        run: uv run pytest tests/integration/test_sidecar.py
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - name: Check Tauri Rust shell
+        run: cargo check --manifest-path src-tauri/Cargo.toml
+      - name: Rust lifecycle tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Build Linux desktop packages (DEB + AppImage)
+        working-directory: src-tauri
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          # linuxdeploy's bundled strip cannot handle modern .relr.dyn ELF sections.
+          NO_STRIP: "true"
+          TAURI_DEBUG: "1"
+          RUST_LOG: "debug"
+        run: |
+          set -euo pipefail
+          if npx --yes @tauri-apps/cli@2 build --ci --verbose --bundles deb,appimage; then
+            echo "AppImage build completed."
+          else
+            build_status=$?
+            echo "AppImage bundling failed (exit $build_status); validating an AppDir tar.gz fallback."
+            appdir="src-tauri/target/release/bundle/appimage/GeoMindLite.AppDir"
+            test -d "$appdir"
+            app_binary="$appdir/usr/bin/GeoMindLite"
+            test -x "$app_binary"
+            # linuxdeploy may fail before it writes AppRun; provide a minimal
+            # AppDir launcher so the staged desktop bundle remains executable.
+            if [[ ! -x "$appdir/AppRun" ]]; then
+              # linuxdeploy can leave a dangling AppRun symlink. Remove it
+              # before redirecting output, otherwise the shell follows it.
+              rm -f "$appdir/AppRun"
+              cat > "$appdir/AppRun" <<'APP_RUN'
+          #!/bin/sh
+          APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+          export LD_LIBRARY_PATH="$APPDIR/usr/lib:$APPDIR/usr/lib/GeoMindLite${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          exec "$APPDIR/usr/bin/GeoMindLite" "$@"
+          APP_RUN
+              chmod +x "$appdir/AppRun"
+            fi
+            test -x "$appdir/AppRun"
+            sidecar=$(find "$appdir/usr/lib/GeoMindLite" -type f -name geomindlite-sidecar -perm -u+x -print -quit)
+            test -n "$sidecar"
+            mkdir -p dist/packages
+            tar -C "$(dirname "$appdir")" -czf dist/packages/GeoMindLite-linux-x86_64.tar.gz "$(basename "$appdir")"
+            tar -tzf dist/packages/GeoMindLite-linux-x86_64.tar.gz | grep -q 'GeoMindLite.AppDir/AppRun'
+            tar -tzf dist/packages/GeoMindLite-linux-x86_64.tar.gz | grep -q 'geomindlite-sidecar'
+            echo "Validated AppDir archive fallback: dist/packages/GeoMindLite-linux-x86_64.tar.gz"
+          fi
+      - name: Inspect Debian package
+        run: |
+          set -euo pipefail
+          deb=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name "*.deb" -print -quit)
+          test -n "$deb" && test -s "$deb"
+          dpkg-deb --contents "$deb" | grep -E "geomindlite-sidecar|GeoMindLite"
+      - name: Validate AppImage or build portable tar.gz fallback
+        run: |
+          set -euo pipefail
+          mkdir -p dist/packages
+          appimage=$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -type f -name "*.AppImage" -print -quit || true)
+          valid_appimage=false
+          if [[ -n "$appimage" && -s "$appimage" ]] && file "$appimage" | grep -qi 'AppImage'; then
+            offset=$(grep -aob -m1 'hsqs' "$appimage" | cut -d: -f1 || true)
+            if [[ -n "$offset" ]] && unsquashfs -s -o "$offset" "$appimage" >/dev/null 2>&1; then
+              unsquashfs -ll -o "$offset" "$appimage" | grep -q 'geomindlite-sidecar'
+              valid_appimage=true
+            fi
+          fi
+
+          if [[ "$valid_appimage" == "true" ]]; then
+            echo "AppImage payload has a readable SquashFS filesystem and contains the sidecar."
+            touch dist/packages/appimage.valid
+          else
+            echo "AppImage missing or invalid; preparing AppDir tar.gz fallback."
+            appdir="src-tauri/target/release/bundle/appimage/GeoMindLite.AppDir"
+            test -d "$appdir"
+            # A present-but-dangling AppRun symlink is not a usable launcher.
+            # Replace any non-executable entry with a self-contained launcher.
+            if [[ ! -x "$appdir/AppRun" ]]; then
+              rm -f "$appdir/AppRun"
+              cat > "$appdir/AppRun" <<'APP_RUN'
+          #!/bin/sh
+          APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+          export LD_LIBRARY_PATH="$APPDIR/usr/lib:$APPDIR/usr/lib/GeoMindLite:$APPDIR/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export PATH="$APPDIR/usr/bin:$PATH"
+          exec "$APPDIR/usr/bin/GeoMindLite" "$@"
+          APP_RUN
+              chmod +x "$appdir/AppRun"
+            fi
+            test -x "$appdir/AppRun"
+            test -x "$appdir/usr/bin/GeoMindLite"
+            sidecar=$(find "$appdir/usr/lib/GeoMindLite" -type f -name geomindlite-sidecar -perm -u+x -print -quit)
+            test -n "$sidecar"
+            tar -C "$(dirname "$appdir")" -czf dist/packages/GeoMindLite-linux-x86_64.tar.gz "$(basename "$appdir")"
+            tar -tzf dist/packages/GeoMindLite-linux-x86_64.tar.gz | grep -q 'GeoMindLite.AppDir/AppRun'
+            tar -tzf dist/packages/GeoMindLite-linux-x86_64.tar.gz | grep -q 'geomindlite-sidecar'
+            echo "Validated AppDir archive fallback: $(du -h dist/packages/GeoMindLite-linux-x86_64.tar.gz | cut -f1)"
+          fi
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: geomindlite-linux-deb
+          path: src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+      - name: Upload Fedora AppImage
+        if: hashFiles('dist/packages/appimage.valid') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: geomindlite-linux-appimage
+          path: src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+      - name: Upload portable tar.gz fallback
+        if: hashFiles('dist/packages/GeoMindLite-linux-x86_64.tar.gz') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: geomindlite-linux-tar-gz
+          path: dist/packages/GeoMindLite-linux-x86_64.tar.gz
+          if-no-files-found: error

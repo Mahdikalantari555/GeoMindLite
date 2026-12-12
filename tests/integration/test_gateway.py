@@ -122,7 +122,7 @@ async def test_token_enforcement(monkeypatch, tmp_path):
 
     async with app.router.lifespan_context(app):
         client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
+            transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1"
         )
         # health exempt
         health = await client.get("/health")
@@ -147,7 +147,7 @@ async def test_cors_origins(monkeypatch, tmp_path):
 
     async with app.router.lifespan_context(app):
         client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
+            transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1"
         )
         good = await client.get(
             "/health", headers={"Origin": "http://good.example"}

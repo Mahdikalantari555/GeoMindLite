@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from functools import partial
 from pathlib import Path
@@ -191,6 +192,56 @@ async def tile(
     )
     return Response(content=png, media_type="image/png",
                     headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/layers/{layer_id}/tiles/{z}/{x}/{y}.png")
+async def layer_tile(
+    layer_id: str, z: int, x: int, y: int, request: Request
+) -> Response:
+    state = _require_state(request)
+    from geomindlite.analysis import _safe_path, get_layer
+
+    layer = await state.read(lambda conn: get_layer(conn, layer_id))
+    if layer is None:
+        raise GeoLiteError("layer_not_found", "Layer was not found.", http_status=404)
+
+    if layer["style"].get("renderer") == "rgb":
+        bands = layer["style"].get("rgb_bands", [])
+        def sibling_paths(conn):
+            rows = conn.execute(
+                "SELECT band,source_path FROM layer WHERE scene_row_id=? AND band IN (?,?,?)",
+                (layer["scene_row_id"], *bands),
+            ).fetchall()
+            by_band = {row["band"]: row["source_path"] for row in rows}
+            if any(band not in by_band for band in bands):
+                raise GeoLiteError(
+                    "rgb_band_missing",
+                    "One or more RGB bands are unavailable.",
+                    http_status=404,
+                )
+            return [by_band[band] for band in bands]
+        raw_paths = await state.read(sibling_paths)
+    else:
+        raw_paths = [layer["source_path"]]
+
+    paths = await to_thread.run_sync(
+        lambda: [_safe_path(state.workspace, raw) for raw in raw_paths]
+    )
+    style_key = json.dumps(layer["style"], sort_keys=True)
+    cache_key = hashlib.sha256((layer["digest"] + style_key).encode()).hexdigest()
+    from geomindlite.scenes.tiler import render_tile
+    png = await to_thread.run_sync(
+        partial(
+            render_tile, paths, z, x, y,
+            cache_dir=state.workspace.root / "cache" / "tiles",
+            cache_key=cache_key,
+            style=layer["style"],
+        )
+    )
+    return Response(
+        content=png, media_type="image/png",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 def _render(band_paths, z, x, y, cache_dir, digest) -> bytes:

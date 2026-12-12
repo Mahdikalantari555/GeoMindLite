@@ -11,13 +11,10 @@ from geomindlite.ingest.pipeline import ingest_file
 from geomindlite.ingest.store import get_asset, soft_delete_asset
 from geomindlite.workspace import create_workspace
 
-pytestmark = pytest.mark.asyncio
-
 
 @pytest.fixture
 def workspace(tmp_path):
     return create_workspace(tmp_path / "ws")
-
 
 @pytest.fixture
 def sample_md(tmp_path):
@@ -83,6 +80,7 @@ def test_ingest_missing_file_fails(workspace, tmp_path) -> None:
         _ingest(workspace, tmp_path / "ghost.md")
 
 
+@pytest.mark.asyncio
 async def test_ingest_via_api_job_flow(app, client, tmp_path):
     await client.post("/api/v1/workspace", json={"path": str(tmp_path / "ws")})
     # hashing embeddings so tests stay offline
@@ -128,6 +126,7 @@ async def test_ingest_via_api_job_flow(app, client, tmp_path):
     assert missing.json()["error"]["code"] == "asset_not_found"
 
 
+@pytest.mark.asyncio
 async def test_ingest_without_workspace_conflict(app, client, tmp_path):
     resp = await client.post(
         "/api/v1/ingest", json={"path": str(tmp_path / "x.md")}
@@ -136,6 +135,7 @@ async def test_ingest_without_workspace_conflict(app, client, tmp_path):
     assert resp.json()["error"]["code"] == "workspace_not_configured"
 
 
+@pytest.mark.asyncio
 async def test_ingest_unsupported_format(app, client, tmp_path):
     await client.post("/api/v1/workspace", json={"path": str(tmp_path / "ws")})
     blob = tmp_path / "x.bin"

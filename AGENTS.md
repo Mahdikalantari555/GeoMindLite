@@ -39,7 +39,7 @@ uv run ruff check src tests               # lint
 uv run uvicorn geomindlite.server.app:app --port 8000   # gateway
 
 cd web && bun install && bun run dev      # :5174, proxies /api → :8000
-bun run check && bun test                 # tsc + vitest
+bun run check && bun run test                 # tsc + vitest
 bun run build                             # single-file production build
 ```
 

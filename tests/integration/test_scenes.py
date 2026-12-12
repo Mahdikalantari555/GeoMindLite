@@ -10,8 +10,6 @@ import pytest
 from geomindlite.scenes.adapter import SENSORS, FakeAdapter, build_adapter
 from geomindlite.scenes.service import bundle_digest
 
-pytestmark = pytest.mark.asyncio
-
 ROI_GEOMETRY = {
     "type": "Polygon",
     "coordinates": [
@@ -26,6 +24,7 @@ def _inject_fake(app, tmp_path) -> FakeAdapter:
     return adapter
 
 
+@pytest.mark.asyncio
 async def test_roi_crud(app, client, tmp_path):
     await client.post("/api/v1/workspace", json={"path": str(tmp_path / "ws")})
 
@@ -54,6 +53,7 @@ async def test_roi_crud(app, client, tmp_path):
     assert missing.status_code == 404
 
 
+@pytest.mark.asyncio
 async def test_sensor_registry() -> None:
     assert set(SENSORS) == {
         "landsat", "sentinel-2", "sentinel-1", "sentinel-1-rtc", "hls-l30", "hls-s30"
@@ -65,6 +65,7 @@ async def test_sensor_registry() -> None:
     assert exc_info.value.code == "unsupported_sensor"
 
 
+@pytest.mark.asyncio
 async def test_download_job_flow(app, client, tmp_path):
     await client.post("/api/v1/workspace", json={"path": str(tmp_path / "ws")})
     roi = await client.post(
@@ -127,6 +128,7 @@ async def test_download_job_flow(app, client, tmp_path):
     assert list(adapter.downloads) == downloads_before
 
 
+@pytest.mark.asyncio
 async def test_search_route_with_fake(app, client, tmp_path):
     await client.post("/api/v1/workspace", json={"path": str(tmp_path / "ws")})
     roi = await client.post(
@@ -160,6 +162,7 @@ async def test_search_route_with_fake(app, client, tmp_path):
     assert bad.json()["error"]["code"] == "unsupported_sensor"
 
 
+@pytest.mark.asyncio
 async def test_tile_serving_and_cache(app, client, tmp_path):
     await client.post("/api/v1/workspace", json={"path": str(tmp_path / "ws")})
     roi = await client.post(
@@ -223,6 +226,7 @@ def test_bundle_digest_stable(tmp_path: Path) -> None:
     assert bundle_digest(outcome_a) == bundle_digest(outcome_b)
 
 
+@pytest.mark.asyncio
 async def test_basemap_failure_envelope(monkeypatch):
     import httpx
 
@@ -236,13 +240,14 @@ async def test_basemap_failure_envelope(monkeypatch):
     app = create_app()
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
-        client = httpx.AsyncClient(transport=transport, base_url="http://t")
+        client = httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1")
         resp = await client.get("/api/v1/basemap/4/8/5.png")
         assert resp.status_code == 502
         assert resp.json()["error"]["code"] == "basemap_unavailable"
         await client.aclose()
 
 
+@pytest.mark.asyncio
 async def test_basemap_invalid_z(client):
     resp = await client.get("/api/v1/basemap/99/8/5.png")
     assert resp.status_code == 400

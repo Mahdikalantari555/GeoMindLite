@@ -224,6 +224,75 @@ MIGRATIONS: tuple[Migration, ...] = (
             "CREATE INDEX IF NOT EXISTS idx_turn_conversation ON turn(conversation_id, created_at)",
         ),
     ),
+    Migration(
+        version=6,
+        statements=(
+            """
+            CREATE TABLE IF NOT EXISTS layer (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL CHECK (kind IN ('raster', 'vector')),
+                source_path TEXT NOT NULL,
+                scene_row_id TEXT REFERENCES scene(id) ON DELETE CASCADE,
+                band TEXT,
+                acquired_at TEXT,
+                sensor TEXT,
+                digest TEXT NOT NULL,
+                crs TEXT,
+                width INTEGER,
+                height INTEGER,
+                dtype TEXT,
+                nodata REAL,
+                metadata TEXT NOT NULL DEFAULT '{}',
+                style TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                CHECK (kind = 'vector' OR band IS NOT NULL),
+                UNIQUE (scene_row_id, source_path)
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_layer_scene ON layer(scene_row_id)",
+            "CREATE INDEX IF NOT EXISTS idx_layer_date ON layer(acquired_at)",
+            "CREATE INDEX IF NOT EXISTS idx_layer_band ON layer(band)",
+            """
+            CREATE TABLE IF NOT EXISTS analysis_run (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                parameters TEXT NOT NULL,
+                result TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS user_skill (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                definition TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active'
+                    CHECK (status IN ('active', 'disabled')),
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE (name, version)
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_user_skill_name ON user_skill(name, version DESC)",
+            """
+            CREATE TABLE IF NOT EXISTS skill_run (
+                id TEXT PRIMARY KEY,
+                skill_id TEXT NOT NULL REFERENCES user_skill(id),
+                skill_version INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                inputs TEXT NOT NULL DEFAULT '{}',
+                result TEXT NOT NULL DEFAULT '{}',
+                error_code TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_skill_run_skill "
+            "ON skill_run(skill_id, created_at DESC)",
+        ),
+    ),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1].version if MIGRATIONS else 0

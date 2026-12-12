@@ -19,7 +19,7 @@ def _sse_scope() -> dict:
         "asgi": {"version": "3.0"},
         "method": "GET",
         "path": "/api/v1/events",
-        "headers": [],
+        "headers": [(b"host", b"127.0.0.1")],
         "query_string": b"",
         "server": ("test", 80),
         "scheme": "http",

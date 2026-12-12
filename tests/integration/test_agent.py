@@ -274,6 +274,7 @@ async def test_agent_routes(app, client, tmp_path):
     scope = {
         "type": "http", "asgi": {"version": "3.0"}, "method": "POST",
         "path": "/api/v1/agent/chat", "headers": [
+            (b"host", b"127.0.0.1"),
             (b"content-type", b"application/json"),
             (b"content-length", str(len(json.dumps({"message": "hi"}))).encode()),
         ],

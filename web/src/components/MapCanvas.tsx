@@ -1,6 +1,7 @@
 import maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { api } from "../lib/api";
+import { mapRequest } from "../lib/runtime";
 import { useStore } from "../lib/store";
 
 export interface MapHandle {
@@ -34,6 +35,7 @@ export function MapCanvas(props: {
     if (!containerRef.current || mapRef.current) return;
     const map = new maplibregl.Map({
       container: containerRef.current,
+      transformRequest: (url) => mapRequest(url),
       style: {
         version: 8,
         sources: {

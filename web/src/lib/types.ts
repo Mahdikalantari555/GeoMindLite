@@ -118,3 +118,8 @@ export interface Conversation {
 export interface ConversationDetail extends Conversation {
   turns: { role: string; content: string; created_at: string }[];
 }
+
+export interface Layer {id:string;name:string;kind:string;source_path:string;band:string;acquired_at:string|null;sensor:string|null;crs:string|null;width:number;height:number;dtype:string;nodata:number|null;metadata:Record<string,unknown>;style:Record<string,unknown>;}
+export interface SkillDefinition {schema_version:1;name:string;description:string;steps:{action:"statistics"|"time_series"|"calculate_index"|"set_style";params:Record<string,unknown>}[];}
+export interface UserSkill {id:string;name:string;description:string;version:number;status:string;created_at:string;updated_at:string;}
+export interface SkillRun {id:string;skill_version:number;status:string;inputs:string;result:string;error_code:string|null;created_at:string;}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, setToken, ApiError } from "../lib/api";
+import { getRuntimeMode, pickWorkspaceFolder } from "../lib/runtime";
 import { useStore } from "../lib/store";
 import { Badge, Button, Card, Input } from "../components/ui";
 import type { Settings } from "../lib/types";
@@ -14,6 +15,8 @@ export function SettingsView() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [workspacePath, setWorkspacePath] = useState("");
+  const [workspaceBusy, setWorkspaceBusy] = useState(false);
+  const desktop = getRuntimeMode() === "desktop";
   const health = state.health;
 
   useEffect(() => {
@@ -45,13 +48,27 @@ export function SettingsView() {
     }
   }
 
+  async function browseWorkspace() {
+    setError(null);
+    try {
+      const selected = await pickWorkspaceFolder();
+      if (selected) setWorkspacePath(selected);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   async function createWorkspace() {
+    if (!workspacePath.trim()) return;
+    setWorkspaceBusy(true);
     setError(null);
     try {
       await api.createWorkspace(workspacePath);
       await refresh();
     } catch (e) {
       setError(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e));
+    } finally {
+      setWorkspaceBusy(false);
     }
   }
 
@@ -70,13 +87,18 @@ export function SettingsView() {
             </div>
           </div>
         ) : (
-          <div className="flex gap-2">
-            <Input
-              value={workspacePath}
-              onChange={setWorkspacePath}
-              placeholder="absolute path for the workspace…"
-            />
-            <Button onClick={() => void createWorkspace()}>Create</Button>
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <Input
+                value={workspacePath}
+                onChange={setWorkspacePath}
+                placeholder="absolute path for the workspace…"
+              />
+              {desktop && <Button variant="ghost" onClick={() => void browseWorkspace()}>Browse</Button>}
+            </div>
+            <Button disabled={workspaceBusy || !workspacePath.trim()} onClick={() => void createWorkspace()}>
+              {workspaceBusy ? "Creating…" : "Create workspace"}
+            </Button>
           </div>
         )}
       </Card>
