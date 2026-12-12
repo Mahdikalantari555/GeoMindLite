@@ -259,6 +259,7 @@ async def test_cancelling_agent_run_cancels_linked_child_jobs(app, client, tmp_p
     import time
 
     from anyio import to_thread
+
     from geomindlite.workspace import create_workspace
 
     core = app.state.core
