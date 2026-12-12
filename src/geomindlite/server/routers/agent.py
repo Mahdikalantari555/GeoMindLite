@@ -118,14 +118,20 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
                 state, workspace, conversation_id, body.message, registry=registry
             ):
                 failed = failed or event.get("type") == "error"
+                if event.get("type") == "done":
+                    terminal_status = "failed" if failed else "completed"
+                    await state.write(lambda conn: conn.execute(
+                        "UPDATE agent_run SET status=?,error_code=?,updated_at=? WHERE run_id=?",
+                        (terminal_status, "agent_failed" if failed else None, time.time(), run_id),
+                    ))
                 await persist_event(event)
         except asyncio.CancelledError:
-            await persist_event({"type": "error", "code": "run_cancelled"})
-            await persist_event({"type": "done", "conversation_id": conversation_id})
             await state.write(lambda conn: conn.execute(
                 "UPDATE agent_run SET status='cancelled',error_code='run_cancelled',updated_at=? "
                 "WHERE run_id=?", (time.time(), run_id),
             ))
+            await persist_event({"type": "error", "code": "run_cancelled"})
+            await persist_event({"type": "done", "conversation_id": conversation_id})
             raise
         except Exception:
             await state.write(lambda conn: conn.execute(
@@ -134,10 +140,6 @@ async def chat(body: ChatBody, request: Request) -> StreamingResponse:
             ))
             raise
         status = "failed" if failed else "completed"
-        await state.write(lambda conn: conn.execute(
-            "UPDATE agent_run SET status=?,error_code=?,updated_at=? WHERE run_id=?",
-            (status, "agent_failed" if failed else None, time.time(), run_id),
-        ))
         return {"run_id": run_id, "status": status}
 
     try:
